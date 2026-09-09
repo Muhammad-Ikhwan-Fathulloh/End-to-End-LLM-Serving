@@ -5,7 +5,7 @@ httpx
 python-multipart
 Pillow
 sentence-transformers
-faiss-cpu
+# faiss-cpu
 psycopg2-binary
 pgvector
 pytz
