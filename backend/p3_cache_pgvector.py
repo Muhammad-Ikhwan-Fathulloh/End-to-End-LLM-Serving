@@ -232,11 +232,27 @@ async def chat(request: ChatRequest):
     conn = get_db_connection()
     if conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT response FROM semantic_cache ORDER BY embedding <=> %s LIMIT 1", (embedding,))
+            cur.execute(
+                """
+                SELECT 
+                    response, 
+                    1 - (embedding <=> %s) AS cosine_similarity
+                FROM semantic_cache 
+                ORDER BY embedding <=> %s 
+                LIMIT 1
+                """, 
+                (embedding, embedding)
+            )
             row = cur.fetchone()
-            if row:
-                conn.close()
-                return {"response": row[0], "cached": True}
+
+            if row[1] > 0.8:
+                if row:
+                    conn.close()
+                    return {
+                        "similarity": row[1], 
+                        "response": row[0], 
+                        "cached": True
+                        }
 
     # Call LLM
     payload = {
