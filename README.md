@@ -44,6 +44,8 @@ Platform serving LLM modular yang mendemonstrasikan 6 pola integrasi LLM berbeda
    - Cache exact-match di Redis, semantic cache di pgvector, metrik online (Redis) dan offline (PostgreSQL)
    - Panduan lengkap: [docs/P7-redis-metrics-pgvector.md](docs/P7-redis-metrics-pgvector.md)
 
+📚 **Dokumentasi lengkap P1–P7** (langkah demi langkah): [docs/README.md](docs/README.md) — mulai dari [docs/00-setup.md](docs/00-setup.md).
+
 ---
 
 ## Memulai
