@@ -8,6 +8,7 @@ sentence-transformers
 # faiss-cpu
 psycopg2-binary
 pgvector
+redis
 pytz
 saka-nlp
 python-dotenv

@@ -40,6 +40,9 @@ Platform serving LLM modular yang mendemonstrasikan 6 pola integrasi LLM berbeda
    - Retrieval-Augmented Generation cepat dan lokal menggunakan FAISS
 6. **P6: RAG with pgvector** (Port 8006)
    - RAG persisten grade produksi menggunakan database relasional dengan kemampuan vektor
+7. **P7: Redis Cache + Metrics + pgvector** (Port 8007)
+   - Cache exact-match di Redis, semantic cache di pgvector, metrik online (Redis) dan offline (PostgreSQL)
+   - Panduan lengkap: [docs/P7-redis-metrics-pgvector.md](docs/P7-redis-metrics-pgvector.md)
 
 ---
 
