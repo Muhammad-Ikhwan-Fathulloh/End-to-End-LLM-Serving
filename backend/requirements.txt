@@ -5,7 +5,7 @@ httpx
 python-multipart
 Pillow
 sentence-transformers
-# faiss-cpu
+duckdb
 psycopg2-binary
 pgvector
 redis

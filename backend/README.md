@@ -53,13 +53,13 @@ uvicorn p4_feedback_pgvector:app --port 8004
 
 ---
 
-### P5: RAG with FAISS
+### P5: RAG with DuckDB
 ```bash
-uvicorn p5_rag_faiss:app --port 8005
+uvicorn p5_rag_duckdb:app --port 8005
 ```
 - **Port API**: 8005
 - **Port llama-server**: 8085
-- **Fitur**: RAG dengan pencarian vektor FAISS (lokal)
+- **Fitur**: RAG dengan pencarian vektor DuckDB (lokal, opsional persisten)
 
 ---
 

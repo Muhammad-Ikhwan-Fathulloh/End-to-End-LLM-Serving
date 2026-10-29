@@ -6,7 +6,7 @@ Dokumen ini berisi langkah yang sama untuk semua modul. Selesaikan sekali, lalu 
 - [P2 – Saka-NLP Optimization](P2-saka-nlp-optimization.md)
 - [P3 – Semantic Cache (pgvector)](P3-semantic-cache-pgvector.md)
 - [P4 – Feedback Loop (pgvector)](P4-feedback-loop-pgvector.md)
-- [P5 – RAG with FAISS](P5-rag-faiss.md)
+- [P5 – RAG with DuckDB](P5-rag-duckdb.md)
 - [P6 – RAG with pgvector](P6-rag-pgvector.md)
 - [P7 – Redis Cache + Metrics](P7-redis-metrics-pgvector.md)
 
@@ -34,11 +34,10 @@ cd backend
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-pip install faiss-cpu
 ```
 
-- `requirements.txt` berisi `fastapi`, `uvicorn`, `httpx`, `sentence-transformers`, `psycopg2-binary`, `pgvector`, `saka-nlp`, `redis`, dan lainnya.
-- `faiss-cpu` **wajib** untuk P5 dan memang tidak ada di `requirements.txt` (baris itu dikomentari).
+- `requirements.txt` berisi `fastapi`, `uvicorn`, `httpx`, `sentence-transformers`, `duckdb` (P5), `psycopg2-binary`, `pgvector`, `saka-nlp`, `redis`, dan lainnya.
+- Tidak perlu install library tambahan untuk P5. DuckDB sudah ada di `requirements.txt`.
 - Pemasangan pertama akan mengunduh model embedding `all-MiniLM-L6-v2` (butuh internet sekali).
 
 ---

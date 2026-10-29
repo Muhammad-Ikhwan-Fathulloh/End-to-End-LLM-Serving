@@ -121,7 +121,7 @@ SELECT content FROM documents ORDER BY embedding <=> %s LIMIT 1;
 "messages": [{"role": "user", "content": f"Context: {context}\n\nQuestion: {request.message}"}]
 ```
 
-**e. Ringkasan alur** sama dengan P5, tetapi retrieval dilakukan oleh PostgreSQL, bukan FAISS di memori.
+**e. Ringkasan alur** sama dengan P5, tetapi retrieval dilakukan oleh PostgreSQL, bukan DuckDB di memori.
 
 ---
 

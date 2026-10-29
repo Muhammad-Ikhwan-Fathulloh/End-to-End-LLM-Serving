@@ -1,8 +1,8 @@
 """
-P5: RAG with FAISS
-===================
-Retrieval-Augmented Generation menggunakan FAISS untuk pencarian vektor lokal.
-Jalankan: uvicorn p5_rag_faiss:app --port 8005
+P5: RAG with DuckDB
+====================
+Retrieval-Augmented Generation menggunakan DuckDB untuk pencarian vektor (cosine similarity).
+Jalankan: uvicorn p5_rag_duckdb:app --port 8005
 """
 
 import os
@@ -19,9 +19,7 @@ ROOT_DIR = os.path.dirname(BASE_DIR)
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 import httpx
-# pyrefly: ignore [missing-import]
-import faiss
-import numpy as np
+import duckdb
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -49,6 +47,11 @@ LLAMA_NGL = os.environ.get("LLAMA_NGL", "0")
 LLAMA_THREADS = os.environ.get("LLAMA_THREADS", str(max(1, (os.cpu_count() or 4) - 1)))
 LLAMA_READY_TIMEOUT = int(os.environ.get("LLAMA_READY_TIMEOUT", "60"))  # detik
 
+# File database DuckDB. ":memory:" = hilang saat server berhenti.
+# Isi path (mis. data/p5.duckdb) agar dokumen tersimpan permanen.
+DUCKDB_PATH = os.environ.get("DUCKDB_PATH", ":memory:")
+EMBED_DIM = 384  # dimensi output all-MiniLM-L6-v2
+
 # PENTING: pakai 127.0.0.1 (bukan "localhost"). Di Windows, "localhost" kadang
 # resolve ke ::1 (IPv6) dulu, sementara llama-server cuma listen di IPv4 —
 # ini bikin health-check lambat/gagal padahal servernya sudah hidup.
@@ -62,10 +65,10 @@ state = {"process": None, "ready": False, "client": None}
 DOCUMENTS = [
     "The capital of Indonesia is Jakarta.",
     "Saka-NLP is for Indonesian text optimization.",
-    "FAISS is a library for efficient similarity search.",
+    "DuckDB is an in-process analytical database with vector functions.",
     "Qwen2.5 is a large language model by Alibaba.",
 ]
-faiss_index = None
+db: duckdb.DuckDBPyConnection | None = None
 
 
 def _read_log_tail(n_chars: int = 2000) -> str:
@@ -75,6 +78,29 @@ def _read_log_tail(n_chars: int = 2000) -> str:
             return f.read()[-n_chars:]
     except OSError:
         return "(log tidak ditemukan)"
+
+
+def init_duckdb() -> duckdb.DuckDBPyConnection:
+    """Buat tabel documents dan isi dengan DOCUMENTS kalau tabelnya masih kosong."""
+    if DUCKDB_PATH != ":memory:":
+        os.makedirs(os.path.dirname(os.path.abspath(DUCKDB_PATH)), exist_ok=True)
+    con = duckdb.connect(DUCKDB_PATH)
+    con.execute(
+        f"CREATE TABLE IF NOT EXISTS documents "
+        f"(id INTEGER PRIMARY KEY, content TEXT, embedding FLOAT[{EMBED_DIM}])"
+    )
+
+    count = con.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    if count == 0:
+        embeddings = embed_model.encode(DOCUMENTS)
+        rows = [
+            (i, text, emb.tolist())
+            for i, (text, emb) in enumerate(zip(DOCUMENTS, embeddings), start=1)
+        ]
+        con.executemany("INSERT INTO documents VALUES (?, ?, ?)", rows)
+        count = len(rows)
+    print(f"[P5] DuckDB siap ({count} dokumen, sumber: {DUCKDB_PATH}).")
+    return con
 
 
 async def start_llama_server() -> None:
@@ -141,18 +167,13 @@ def stop_llama_server() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global faiss_index
+    global db
     # Satu client yang dipakai ulang untuk semua request /chat — jauh lebih
     # ringan daripada buka-tutup koneksi TCP baru setiap kali ada chat masuk.
     state["client"] = httpx.AsyncClient(timeout=120.0)
-    
-    # Build FAISS index
-    doc_embeddings = embed_model.encode(DOCUMENTS)
-    d = doc_embeddings.shape[1]
-    faiss_index = faiss.IndexFlatL2(d)
-    faiss_index.add(np.array(doc_embeddings).astype("float32"))
-    print(f"[P5] FAISS index siap ({len(DOCUMENTS)} dokumen).")
-    
+
+    db = init_duckdb()
+
     try:
         await start_llama_server()
     except Exception as e:
@@ -162,9 +183,10 @@ async def lifespan(app: FastAPI):
     yield
     stop_llama_server()
     await state["client"].aclose()
+    db.close()
 
 
-app = FastAPI(title="P5: RAG with FAISS", lifespan=lifespan)
+app = FastAPI(title="P5: RAG with DuckDB", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -199,9 +221,15 @@ async def chat(request: ChatRequest):
             detail=f"Model backend belum siap. Cek endpoint /health atau file {LOG_PATH}.",
         )
 
-    query_embedding = embed_model.encode([request.message])
-    D, I = faiss_index.search(np.array(query_embedding).astype("float32"), k=1)
-    context = DOCUMENTS[I[0][0]]
+    query_embedding = embed_model.encode(request.message).tolist()
+    # array_cosine_similarity: 1.0 = arah vektor sama (makin besar makin mirip).
+    # ORDER BY similarity DESC lalu LIMIT 1 = dokumen paling relevan.
+    row = db.execute(
+        f"SELECT content, array_cosine_similarity(embedding, CAST(? AS FLOAT[{EMBED_DIM}])) AS similarity "
+        "FROM documents ORDER BY similarity DESC LIMIT 1",
+        [query_embedding],
+    ).fetchone()
+    context, similarity = (row[0], float(row[1])) if row else ("", None)
 
     payload = {
         "messages": [{"role": "user", "content": f"Context: {context}\n\nQuestion: {request.message}"}],
@@ -226,7 +254,11 @@ async def chat(request: ChatRequest):
         print(f"[P5] ERROR: Respons backend tidak terduga: {result}")
         raise HTTPException(status_code=502, detail=f"Backend Error: {result}")
 
-    return {"response": result["choices"][0]["message"]["content"], "context": context}
+    return {
+        "response": result["choices"][0]["message"]["content"],
+        "context": context,
+        "similarity": similarity,
+    }
 
 
 if __name__ == "__main__":

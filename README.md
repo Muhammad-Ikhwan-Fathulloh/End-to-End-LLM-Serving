@@ -14,7 +14,7 @@ Platform serving LLM modular yang mendemonstrasikan 6 pola integrasi LLM berbeda
 │   ├── p2_saka_id_optimization.py (Port 8002) - Saka-NLP Optimization
 │   ├── p3_cache_pgvector.py     (Port 8003) - Semantic Cache (pgvector)
 │   ├── p4_feedback_pgvector.py  (Port 8004) - Feedback Loop (pgvector)
-│   ├── p5_rag_faiss.py          (Port 8005) - RAG with FAISS
+│   ├── p5_rag_duckdb.py         (Port 8005) - RAG with DuckDB
 │   ├── p6_rag_pgvector.py       (Port 8006) - RAG with pgvector
 │   ├── main.py
 │   ├── requirements.txt
@@ -36,8 +36,8 @@ Platform serving LLM modular yang mendemonstrasikan 6 pola integrasi LLM berbeda
    - Optimisasi biaya dan latency menggunakan pencarian kesamaan vektor di PostgreSQL
 4. **P4: Feedback Loop (pgvector)** (Port 8004)
    - Koleksi feedback interaktif (Like/Dislike) dengan penyimpanan persisten
-5. **P5: RAG with FAISS** (Port 8005)
-   - Retrieval-Augmented Generation cepat dan lokal menggunakan FAISS
+5. **P5: RAG with DuckDB** (Port 8005)
+   - Retrieval-Augmented Generation cepat dan lokal menggunakan DuckDB (cosine similarity)
 6. **P6: RAG with pgvector** (Port 8006)
    - RAG persisten grade produksi menggunakan database relasional dengan kemampuan vektor
 7. **P7: Redis Cache + Metrics + pgvector** (Port 8007)
