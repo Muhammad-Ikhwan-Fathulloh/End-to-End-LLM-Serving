@@ -234,25 +234,55 @@ async def chat(request: ChatRequest):
             status_code=503,
             detail=f"Model backend belum siap. Cek endpoint /health atau file {LOG_PATH}.",
         )
-
-    embedding = embed_model.encode(request.message)
+    normalized = saka.normalize(request.message)
+    embedding = embed_model.encode(normalized)
     context = ""
     conn = get_db_connection()
     if conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT content FROM documents ORDER BY embedding <=> %s LIMIT 1", (embedding,))
-            row = cur.fetchone()
-            if row:
-                context = row[0]
+            # cur.execute("SELECT content FROM documents ORDER BY embedding <=> %s LIMIT 1", (embedding,))
+            # row = cur.fetchone()
+            # if row:
+            #     context = row[0]
+
+            cur.execute("""
+                SELECT id, content, embedding <=> %s AS distance 
+                FROM documents 
+                ORDER BY embedding <=> %s 
+                LIMIT %s
+            """, (embedding, embedding, 1))
+            
+            rows = cur.fetchall()
+            for row in rows:
+                doc_id, content, distance = row
+                if round(1.0 - float(distance), 4) > 0.8:
+                    # context.append({
+                    #     "id": doc_id,
+                    #     "content": content,
+                    #     "distance": float(distance),
+                    #     "similarity": round(1.0 - float(distance), 4) # cosine_similarity = 1 - cosine_distance
+                    # })
+
+                    context = content
         conn.close()
 
-    prompt = build_prompt(
-        role="Asisten Koala Bot",
-        task=f"Menganalisis konteks {context}.",
-        constraint="1. Gunakan bahasa indonesia.\n2. Buat dengan ringkas dan jelas serta bahasa yang santai.",
-        fallback_rule="Jika user cuma bilang 'halo' tanpa subjek, minta dia bertanya (Ada yang bisa koala bot bantu?).",
-        input_data=request.message,
-    )
+    # threshold
+
+    if context == "":
+        prompt = build_prompt(
+            role="Asisten Koala Bot",
+            task=f"jawab {normalized}",
+            fallback_rule="Jika user cuma bilang 'halo', minta dia bertanya (Ada yang bisa koala bot bantu?).",
+            input_data=normalized,
+            output_contract={"jawaban": "..."},
+        )
+    else:
+        prompt = build_prompt(
+            role="Asisten Koala Bot",
+            task=f"Konteks {context}.",
+            fallback_rule="Jika user cuma bilang 'halo', minta dia bertanya (Ada yang bisa koala bot bantu?).",
+            input_data=normalized,
+        )
 
     payload = {
         # "messages": [prompt],
@@ -280,10 +310,14 @@ async def chat(request: ChatRequest):
 
     return {
         "result": result,
+        "prompt": prompt,
         "result_sunda": saka.dict_translate(result["choices"][0]["message"]["content"], "sunda"),
         "response": result["choices"][0]["message"]["content"], 
         "response_html": OutputFormatter.format(result["choices"][0]["message"]["content"], "html"), 
-        "context": context
+        "request_asli": request.message,
+        "request_normalized": normalized,
+        "context": context,
+        "isi_context": len(context)
         }
 
 
