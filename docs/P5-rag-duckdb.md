@@ -68,11 +68,11 @@ Dokumen akan tetap ada setelah server berhenti.
 ## 3. Endpoint
 
 ### `POST /chat`
-| Field | Tipe | Default | Batas |
-|-------|------|---------|-------|
-| `message` | string | – (wajib) | – |
-| `temperature` | float | `0.7` | 0.0 – 2.0 |
-| `max_tokens` | int | `256` | 1 – 2048 |
+| Field         | Tipe   | Default   | Batas     |
+| ------------- | ------ | --------- | --------- |
+| `message`     | string | – (wajib) | –         |
+| `temperature` | float  | `0.7`     | 0.0 – 2.0 |
+| `max_tokens`  | int    | `256`     | 1 – 2048  |
 
 Respons: `{"response": string, "context": string, "similarity": float | null}`. `similarity` bernilai `null` hanya jika tabel kosong.
 
@@ -81,56 +81,165 @@ Sama dengan P1.
 
 ---
 
-## 4. Cara Kerja Kode
+## 4. Alur Kode — Baris demi Baris
 
-**a. Konfigurasi**
-- `DUCKDB_PATH` (default `:memory:`): lokasi database. `:memory:` hilang saat server berhenti.
-- `EMBED_DIM = 384`: dimensi embedding `all-MiniLM-L6-v2`. Harus cocok dengan tipe kolom.
+### 4.1 Startup: Inisialisasi DuckDB dan Embed Dokumen Awal
 
-**b. Tabel dokumen** (dibuat di `init_duckdb()`):
-```sql
-CREATE TABLE IF NOT EXISTS documents (
-  id INTEGER PRIMARY KEY,
-  content TEXT,
-  embedding FLOAT[384]
-);
 ```
-Kolom `embedding` bertipe array float tetap berukuran 384, sehingga DuckDB bisa menghitung kemiripan langsung di SQL.
-
-**c. Isi awal.** Saat startup, kalau `COUNT(*) = 0`, semua `DOCUMENTS` di-embed dan dimasukkan dengan `executemany`. Kalau tabel sudah berisi (misalnya dari file lama), langkah ini dilewati.
-
-**d. Pencarian di `/chat`**
-```sql
-SELECT content,
-       array_cosine_similarity(embedding, CAST(? AS FLOAT[384])) AS similarity
-FROM documents
-ORDER BY similarity DESC
-LIMIT 1;
+uvicorn p5_rag_duckdb:app --port 8005
+    │
+    ├─ [1] embed_model = SentenceTransformer("all-MiniLM-L6-v2")
+    │       ← model di-load ke memori (≍ 22 MB), dilakukan SEKALI di startup
+    │
+    ├─ [2] lifespan() → init_duckdb()
+    │       ├─ duckdb.connect(DUCKDB_PATH)   ← ":memory:" (default) atau path file
+    │       ├─ CREATE TABLE IF NOT EXISTS documents (
+    │       │       id INTEGER PRIMARY KEY,
+    │       │       content TEXT,
+    │       │       embedding FLOAT[384]    ← array float tetap berukuran 384
+    │       │   )
+    │       └─ SELECT COUNT(*) FROM documents
+    │               ├─ = 0 (kosong) → embed semua DOCUMENTS dan INSERT
+    │               └─ > 0 (sudah ada) → skip (gunakan data yang ada)
+    │
+    ├─ [3] start_llama_server()   ← sama dengan P1
+    └─ FastAPI siap
 ```
-- `array_cosine_similarity` mengembalikan nilai makin besar makin mirip (1.0 = identik arahnya).
-- `ORDER BY similarity DESC` mengurutkan dari yang paling mirip. `LIMIT 1` mengambil satu dokumen.
-- Vektor pertanyaan dikirim sebagai parameter `?` (list float), bukan string SQL, sehingga aman dari SQL injection.
 
-**e. Prompt RAG**
+**List `DOCUMENTS` di kode:**
 ```python
-"messages": [{"role": "user", "content": f"Context: {context}\n\nQuestion: {request.message}"}]
+DOCUMENTS = [
+    "The capital of Indonesia is Jakarta.",
+    "Bali is a popular tourist destination in Indonesia.",
+    "Indonesian cuisine includes dishes like rendang and nasi goreng.",
+    "The Komodo dragon is native to Indonesia.",
+]
+# 4 dokumen ini di-embed satu per satu saat startup (jika tabel kosong)
+# Setiap dokumen menjadi satu baris di tabel documents
 ```
-Konteks disisipkan langsung ke pesan user. Tidak ada system prompt.
 
-**f. Penutupan.** `lifespan` menutup koneksi DuckDB saat server berhenti.
+---
+
+### 4.2 Proses Embed Dokumen Awal
+
+```python
+for idx, doc in enumerate(DOCUMENTS):
+    emb = embed_model.encode(doc)   # str → list[float] panjang 384
+    params_list.append((idx, doc, emb))
+
+con.executemany(
+    "INSERT INTO documents VALUES (?, ?, ?)",  # DuckDB pakai ?, bukan %s
+    params_list
+)
+# executemany: lebih efisien dari loop INSERT satu persatu
+```
+
+---
+
+### 4.3 Alur `/chat` — RAG dengan DuckDB
+
+```python
+# Langkah 1 — Embed pertanyaan user
+query_vector = embed_model.encode(request.message)
+# "What is the capital of Indonesia?" → [0.021, -0.134, 0.087, ...] (384 angka)
+
+# Langkah 2 — Cari dokumen paling mirip di DuckDB
+row = con.execute(
+    "SELECT content, "
+    "array_cosine_similarity(embedding, CAST(? AS FLOAT[384])) AS similarity "
+    "FROM documents "
+    "ORDER BY similarity DESC "  # makin besar makin mirip (kebalikan dari pgvector!)
+    "LIMIT 1",
+    [query_vector],
+).fetchone()
+# row = ("The capital of Indonesia is Jakarta.", 0.872)
+
+# Langkah 3 — Ambil konteks dan similarity
+context = row[0] if row else ""      # dokumen paling relevan
+similarity = float(row[1]) if row else None
+
+# Langkah 4 — Buat prompt RAG
+payload = {
+    "messages": [{
+        "role": "user",
+        # Gabungkan konteks + pertanyaan dalam satu pesan
+        "content": f"Context: {context}\n\nQuestion: {request.message}"
+        # Format yang dikirim ke LLM:
+        # "Context: The capital of Indonesia is Jakarta.
+        #
+        #  Question: What is the capital of Indonesia?"
+    }],
+    "temperature": request.temperature,
+    "max_tokens": request.max_tokens,
+}
+
+# Langkah 5 — Kirim ke llama-server
+resp = await client.post(LLAMA_BASE_URL + "/v1/chat/completions", json=payload)
+result = resp.json()
+
+# Langkah 6 — Kembalikan jawaban beserta konteks yang dipakai
+return {
+    "response": result["choices"][0]["message"]["content"],
+    "context": context,    # ← transparan: client bisa lihat konteks yang dipakai
+    "similarity": similarity,  # ← seberapa mirip pertanyaan dengan dokumen
+}
+```
+
+---
+
+### 4.4 DuckDB `array_cosine_similarity` vs pgvector `<=>`
+
+|                | DuckDB (`array_cosine_similarity`)       | pgvector (`<=>`)                        |
+| -------------- | ---------------------------------------- | --------------------------------------- |
+| Nilai          | 1.0 = identik, makin kecil makin jauh    | 0.0 = identik, makin besar makin jauh   |
+| Sort           | `ORDER BY ... DESC` (terbesar = terbaik) | `ORDER BY ... ASC` (terkecil = terbaik) |
+| Fungsi         | `array_cosine_similarity(a, b)`          | `a <=> b`                               |
+| Tipe parameter | `CAST(? AS FLOAT[384])`                  | `%s` (register_vector sudah handle)     |
+
+---
+
+### 4.5 Mode Penyimpanan: Memory vs File
+
+```python
+DUCKDB_PATH = os.environ.get("DUCKDB_PATH", ":memory:")
+con = duckdb.connect(DUCKDB_PATH)
+```
+
+| `DUCKDB_PATH`        | Perilaku                                                                      |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `:memory:` (default) | Database hilang saat server berhenti. Dokumen di-reload tiap startup          |
+| `data/p5.duckdb`     | Persisten seperti PostgreSQL. Dokumen tidak di-reload jika tabel sudah berisi |
+
+**Mengubah `DOCUMENTS` setelah pakai file DuckDB:**
+Karena dokumen hanya dimasukkan jika tabel kosong, Anda harus hapus file DuckDB dulu:
+```bash
+del backend\data\p5.duckdb   # Windows
+rm backend/data/p5.duckdb    # Linux/Mac
+uvicorn p5_rag_duckdb:app --port 8005  # restart, dokumen baru akan dimasukkan
+```
+
+---
+
+### 4.6 Shutdown
+
+```python
+# Di lifespan, setelah yield:
+con.close()   # tutup koneksi DuckDB dengan benar
+              # penting terutama untuk mode file (unlock file DuckDB)
+```
 
 ---
 
 ## 5. Perbandingan P5 (DuckDB) dan P6 (pgvector)
 
-| Aspek | P5 (DuckDB) | P6 (pgvector) |
-|-------|-------------|---------------|
-| Tempat penyimpanan | File DuckDB, atau memori (`:memory:`) | PostgreSQL (server terpisah) |
-| Butuh Docker | Tidak | Ya |
-| Metrik kemiripan | Cosine (`array_cosine_similarity`) | Cosine (`<=>`) |
-| Pencarian | Brute force (scan semua baris) | Brute force, bisa dipercepat index HNSW |
-| Cocok untuk | Prototipe, data lokal, analitik ringan | Data besar, banyak client, persisten |
-| Tambah dokumen lewat API | Belum (edit `DOCUMENTS`) | Ya (`POST /add-text`) |
+| Aspek                    | P5 (DuckDB)                            | P6 (pgvector)                           |
+| ------------------------ | -------------------------------------- | --------------------------------------- |
+| Tempat penyimpanan       | File DuckDB, atau memori (`:memory:`)  | PostgreSQL (server terpisah)            |
+| Butuh Docker             | Tidak                                  | Ya                                      |
+| Metrik kemiripan         | Cosine (`array_cosine_similarity`)     | Cosine (`<=>`)                          |
+| Pencarian                | Brute force (scan semua baris)         | Brute force, bisa dipercepat index HNSW |
+| Cocok untuk              | Prototipe, data lokal, analitik ringan | Data besar, banyak client, persisten    |
+| Tambah dokumen lewat API | Belum (edit `DOCUMENTS`)               | Ya (`POST /add-text`)                   |
 
 Lihat [P6-rag-pgvector.md](P6-rag-pgvector.md) untuk versi berbasis PostgreSQL.
 
@@ -146,10 +255,10 @@ Lihat [P6-rag-pgvector.md](P6-rag-pgvector.md) untuk versi berbasis PostgreSQL.
 
 ## 7. Troubleshooting
 
-| Gejala | Penyebab | Solusi |
-|--------|----------|--------|
-| `ModuleNotFoundError: duckdb` | Dependensi belum terpasang | `pip install -r requirements.txt` |
-| `Cannot open file ... p5.duckdb` atau `file is locked` | Dua proses memakai file DuckDB yang sama | Hentikan server lain yang memakai file itu |
-| Dokumen lama tetap muncul setelah edit `DOCUMENTS` | Tabel sudah berisi (isi awal hanya jika kosong) | Pakai `:memory:` atau hapus file DuckDB lalu restart |
-| `similarity` `null` | Tabel `documents` kosong | Periksa log startup dan isi `DOCUMENTS` |
-| `/chat` 503 | llama-server belum siap | Baca `backend/llama_server_p5.log` |
+| Gejala                                                 | Penyebab                                        | Solusi                                               |
+| ------------------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------- |
+| `ModuleNotFoundError: duckdb`                          | Dependensi belum terpasang                      | `pip install -r requirements.txt`                    |
+| `Cannot open file ... p5.duckdb` atau `file is locked` | Dua proses memakai file DuckDB yang sama        | Hentikan server lain yang memakai file itu           |
+| Dokumen lama tetap muncul setelah edit `DOCUMENTS`     | Tabel sudah berisi (isi awal hanya jika kosong) | Pakai `:memory:` atau hapus file DuckDB lalu restart |
+| `similarity` `null`                                    | Tabel `documents` kosong                        | Periksa log startup dan isi `DOCUMENTS`              |
+| `/chat` 503                                            | llama-server belum siap                         | Baca `backend/llama_server_p5.log`                   |

@@ -8,11 +8,11 @@ Panduan ini menjelaskan modul `backend/p7_redis_metrics.py` langkah demi langkah
 
 P7 menggabungkan tiga lapis:
 
-| Lapis | Teknologi | Fungsi |
-|-------|-----------|--------|
-| Cache exact-match | **Redis** | Pertanyaan yang sama persis langsung dijawab dari memori (ms) |
-| Cache semantik | **pgvector** (PostgreSQL) | Pertanyaan yang *maknanya* mirip dijawab dari jawaban lama |
-| Log permanen | **PostgreSQL** (`request_logs`) | Dasar metrik offline dan feedback |
+| Lapis             | Teknologi                       | Fungsi                                                        |
+| ----------------- | ------------------------------- | ------------------------------------------------------------- |
+| Cache exact-match | **Redis**                       | Pertanyaan yang sama persis langsung dijawab dari memori (ms) |
+| Cache semantik    | **pgvector** (PostgreSQL)       | Pertanyaan yang *maknanya* mirip dijawab dari jawaban lama    |
+| Log permanen      | **PostgreSQL** (`request_logs`) | Dasar metrik offline dan feedback                             |
 
 Alur setiap request ke `/chat`:
 
@@ -53,11 +53,11 @@ docker compose ps
 ```
 Setelah perubahan P7, `docker-compose.yml` berisi tiga layanan:
 
-| Container | Image | Port host | Fungsi |
-|-----------|-------|-----------|--------|
-| `pgvector_db` | `pgvector/pgvector:pg16-trixie` | 5432 | PostgreSQL + extension vector |
-| `pgweb_ui` | `sosedoff/pgweb` | 8081 | UI web untuk melihat tabel |
-| `redis_cache` | `redis:7-alpine` | 6379 | Cache & counter metrik |
+| Container     | Image                           | Port host | Fungsi                        |
+| ------------- | ------------------------------- | --------- | ----------------------------- |
+| `pgvector_db` | `pgvector/pgvector:pg16-trixie` | 5432      | PostgreSQL + extension vector |
+| `pgweb_ui`    | `sosedoff/pgweb`                | 8081      | UI web untuk melihat tabel    |
+| `redis_cache` | `redis:7-alpine`                | 6379      | Cache & counter metrik        |
 
 Redis dijalankan dengan batas memori 256 MB dan kebijakan `allkeys-lru` (kalau penuh, kunci paling lama yang dibuang), serta AOF (`--appendonly yes`) supaya data tidak hilang saat container restart.
 
@@ -99,12 +99,12 @@ SEMANTIC_THRESHOLD=0.85
 LLAMA_PORT=8087
 ```
 
-| Variabel | Arti |
-|----------|------|
-| `REDIS_URL` | Alamat Redis. `/0` = nomor database Redis ke-0 |
-| `CACHE_TTL` | Lama jawaban disimpan di Redis, dalam detik (3600 = 1 jam) |
+| Variabel             | Arti                                                            |
+| -------------------- | --------------------------------------------------------------- |
+| `REDIS_URL`          | Alamat Redis. `/0` = nomor database Redis ke-0                  |
+| `CACHE_TTL`          | Lama jawaban disimpan di Redis, dalam detik (3600 = 1 jam)      |
 | `SEMANTIC_THRESHOLD` | Ambang cosine similarity untuk menganggap dua pertanyaan "sama" |
-| `LLAMA_PORT` | Port llama-server. Konvensi: P1=8081, … P6=8086, **P7=8087** |
+| `LLAMA_PORT`         | Port llama-server. Konvensi: P1=8081, … P6=8086, **P7=8087**    |
 
 > `.env` sudah ada di `.gitignore`, jadi aman dari commit.
 
@@ -150,147 +150,276 @@ curl http://127.0.0.1:8007/health
 
 ---
 
-## 5. Memahami Kode, Bagian demi Bagian
+## 5. Alur Kode — Baris demi Baris
 
-### 5.1 Cache exact-match di Redis
+### 5.1 Startup: Tiga Lapis Inisialisasi
+
+```
+uvicorn p7_redis_metrics:app --port 8007
+    │
+    ├─ [1] embed_model = SentenceTransformer("all-MiniLM-L6-v2")  ← load SEKALI
+    │
+    ├─ [2] lifespan()
+    │       ├─ A. init_redis()
+    │       │       ├─ redis.Redis.from_url(REDIS_URL)
+    │       │       ├─ redis_client.ping()    ← cek koneksi
+    │       │       ├─ OK    → state["redis"] = client, log "Redis siap."
+    │       │       └─ Error → state["redis"] = None, app tetap jalan (degradasi graceful)
+    │       │
+    │       ├─ B. init_db()
+    │       │       ├─ CREATE EXTENSION IF NOT EXISTS vector
+    │       │       ├─ register_vector(conn)
+    │       │       ├─ CREATE TABLE llm_cache (id, prompt, response, embedding vector(384))
+    │       │       ├─ CREATE INDEX hnsw ON llm_cache (embedding vector_cosine_ops)
+    │       │       └─ CREATE TABLE request_logs (id, created_at, prompt, response,
+    │       │                                     source, similarity, latency_ms, feedback)
+    │       │
+    │       └─ C. start_llama_server()   ← sama dengan P1
+    └─ FastAPI siap
+```
+
+---
+
+### 5.2 Cache Layer 1: Exact Match di Redis
+
 ```python
 def make_cache_key(message, temperature, max_tokens):
+    # Normalkan input sebelum hash
     raw = f"{message.strip().lower()}|{temperature}|{max_tokens}"
+    # SHA-256: menghasilkan string 64 karakter tetap, aman sebagai kunci Redis
     return "p7:cache:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
-```
-- Prompt dinormalisasi (dipangkas dan huruf kecil) lalu digabung dengan parameter, kemudian di-hash SHA-256 agar kunci berukuran tetap dan aman.
-- Parameter ikut masuk kunci karena `temperature` berbeda bisa menghasilkan jawaban berbeda.
-- Disimpan dengan `SET key value EX 3600`: `SET` dan TTL dalam satu perintah atomik, jadi kunci tidak pernah tersimpan tanpa kedaluwarsa.
 
-Contoh isi Redis setelah pengujian:
-```text
-$ docker exec redis_cache redis-cli ttl p7:cache:5a27535d...
-(integer) 3500
+# Contoh:
+# "Apa ibu kota Indonesia?" + 0.7 + 48
+#   → "p7:cache:5a27535d8f3a9c..."
+# "Apa ibu kota indonesia?" + 0.7 + 48  (huruf kecil setelah .lower())
+#   → kunci SAMA → cache HIT
 ```
-TTL menurun otomatis, artinya kunci akan hilang sendiri setelah 1 jam.
 
-### 5.2 Metrik online (Redis)
+**Penyimpanan ke Redis:**
 ```python
-pipe = redis_client.pipeline()
-pipe.hincrby("p7:metrics", "requests_total", 1)
-pipe.hincrby("p7:metrics", f"source_{source}", 1)
-pipe.lpush("p7:latency_ms", round(latency_ms, 2))
-pipe.ltrim("p7:latency_ms", 0, 499)
-pipe.execute()
-```
-- **Counter** di HASH `p7:metrics`: `requests_total`, `source_redis`, `source_semantic`, `source_llm`.
-- **Jendela geser latency** di LIST `p7:latency_ms`: hanya 500 sampel terakhir (`LTRIM`). Dari sini dihitung rata-rata, p50, dan p95.
-- `pipeline()` mengirim beberapa perintah dalam satu round-trip sehingga overhead-nya kecil.
-
-Lihat isinya langsung:
-```bash
-docker exec redis_cache redis-cli hgetall p7:metrics
+redis_client.set(
+    cache_key,           # kunci
+    response_text,       # nilai (string jawaban)
+    ex=CACHE_TTL         # expiry dalam detik (default 3600 = 1 jam)
+)
+# SET + EX dalam satu perintah atomik: kunci tidak pernah tersimpan tanpa TTL
 ```
 
-### 5.3 Metrik offline (PostgreSQL)
-Setiap request ditulis ke `request_logs`:
-```sql
-CREATE TABLE request_logs (
-  id BIGSERIAL PRIMARY KEY,
-  created_at TIMESTAMPTZ DEFAULT now(),
-  prompt TEXT, response TEXT,
-  source TEXT,          -- 'redis' | 'semantic' | 'llm'
-  similarity REAL,      -- hanya untuk source = 'semantic'
-  latency_ms REAL,
-  feedback BOOLEAN      -- NULL sampai user memberi like/dislike
-);
-```
-
-Metrik offline dihitung ulang dari tabel ini setiap kali `/metrics/offline` dipanggil, dengan agregasi `FILTER`:
-```sql
-SELECT
-  COUNT(*),
-  COUNT(*) FILTER (WHERE source = 'redis'),
-  COUNT(*) FILTER (WHERE source = 'semantic'),
-  AVG(latency_ms) FILTER (WHERE source = 'llm'),
-  percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms),
-  AVG(similarity) FILTER (WHERE source = 'semantic'),
-  COUNT(feedback), COUNT(*) FILTER (WHERE feedback)
-FROM request_logs
-WHERE created_at >= now() - make_interval(days => 7);
-```
-
-**Perbedaan online vs offline:**
-
-| Aspek | Online | Offline |
-|-------|--------|---------|
-| Sumber data | Redis | PostgreSQL (`request_logs`) |
-| Kapan dihitung | Saat request masuk | Saat endpoint dipanggil / batch |
-| Kecepatan | Sangat cepat | Lebih lambat, tapi lengkap |
-| Bertahan restart? | Ya (AOF), tapi bisa di-reset | Ya, permanen |
-| Contoh | hit rate, p95 terkini | like ratio, tren harian, estimasi penghematan |
-
-### 5.4 pgvector: similarity antar vektor
-
-#### Apa itu embedding?
-Model `all-MiniLM-L6-v2` mengubah teks menjadi vektor 384 angka. Teks dengan makna mirip akan menghasilkan vektor yang berdekatan arahnya.
-
-#### Apa itu pgvector?
-Extension PostgreSQL yang menambahkan:
-- Tipe data `vector(384)`
-- Operator jarak, misalnya `<=>` (cosine distance), `<->` (L2), `<#>` (inner product)
-- Index approximate nearest neighbor: **HNSW** (dipakai di P7) atau IVFFlat
-
-#### Cosine distance vs cosine similarity
-Pgvector memberi **jarak** (`<=>`), sedangkan kita butuh **kemiripan**:
-
-```
-distance   = embedding <=> query        -- 0 = identik, 2 = berlawanan
-similarity = 1 - distance               -- 1.0 = identik
-```
-
-Di kode:
-```sql
-SELECT response, 1 - (embedding <=> %s) AS similarity
-FROM llm_cache
-ORDER BY embedding <=> %s      -- urut dari jarak terkecil = paling mirip
-LIMIT 1;                       -- ambil satu tetangga terdekat
-```
-
-`ORDER BY` memakai operator yang sama dengan index, sehingga HNSW bisa dipakai. Hasilnya: pencarian tetap cepat walaupun data sudah jutaan baris.
-
-#### Index HNSW
-```sql
-CREATE INDEX llm_cache_embedding_idx
-ON llm_cache USING hnsw (embedding vector_cosine_ops);
-```
-- `vector_cosine_ops` memberi tahu index bahwa metrik yang dipakai adalah cosine.
-- HNSW adalah graf berlapis. Pencarian melompat antar titik dekat, bukan membandingkan seluruh tabel. Ini *approximate*: hampir selalu menemukan tetangga terdekat, dengan kecepatan jauh lebih tinggi.
-
-#### Keputusan ambang (threshold)
-Kode di P7:
+**Membaca dari Redis:**
 ```python
-if row is not None and row[1] >= SEMANTIC_THRESHOLD:   # 0.85
-    ...jawab dari cache...
+cached = redis_client.get(cache_key)   # mengembalikan bytes atau None
+if cached:
+    response_text = cached.decode("utf-8")
+    source = "redis"
+    # Langsung lanjut ke: catat log, hitung metrik, kembalikan respons
+    # llama-server TIDAK dipanggil!
 ```
 
-Contoh nilai yang kami ukur dengan model `all-MiniLM-L6-v2`:
+---
 
-| Pertanyaan A | Pertanyaan B | Similarity | Hasil di P7 |
-|--------------|--------------|-----------:|-------------|
-| Apa ibu kota Indonesia? | Apa ibukota Indonesia? | **0.903** | `semantic` (hit) |
-| Apa ibu kota Indonesia? | Ibukota negara Indonesia itu apa ya? | 0.807 | `llm` (miss) |
-| Apa ibu kota Indonesia? | Siapa presiden pertama Indonesia? | 0.671 | `llm` (miss) |
+### 5.3 Cache Layer 2: Semantic Cache di pgvector
 
-- Threshold **terlalu rendah** (mis. 0.6): pertanyaan berbeda bisa salah dijawab dengan jawaban lama.
-- Threshold **terlalu tinggi** (mis. 0.97): cache jarang kena, penghematan kecil.
-- Sesuaikan lewat `SEMANTIC_THRESHOLD` setelah melihat distribusi `avg_semantic_similarity` di `/metrics/offline`.
+```python
+# Jika Redis miss, embed pertanyaan dan cari di pgvector:
+query_vector = embed_model.encode(request.message)   # float32[384]
 
-#### Menghitung similarity sendiri
-```bash
-cd backend
-python -c "from sentence_transformers import SentenceTransformer, util; m=SentenceTransformer('all-MiniLM-L6-v2'); print(float(util.cos_sim(m.encode('Apa ibu kota Indonesia?'), m.encode('Apa ibukota Indonesia?'))))"
+cur.execute(
+    "SELECT response, 1 - (embedding <=> %s) AS similarity "
+    "FROM llm_cache "
+    "ORDER BY embedding <=> %s "   # HNSW index dipakai di sini
+    "LIMIT 1",
+    (query_vector, query_vector)
+)
+row = cur.fetchone()
+
+# Keputusan:
+if row is not None and row[1] >= SEMANTIC_THRESHOLD:   # default 0.85
+    response_text = row[0]   # jawaban dari cache semantik
+    similarity = row[1]      # contoh: 0.903
+    source = "semantic"
+    # Simpan juga ke Redis supaya hit berikutnya langsung dari Redis:
+    redis_client.set(cache_key, response_text, ex=CACHE_TTL)
+    # Tidak perlu panggil llama-server!
+else:
+    source = "llm"
+    # Lanjut ke Layer 3 (panggil LLM)
 ```
 
-### 5.5 Mengapa Redis dan pgvector dipakai bersama?
-- **Redis** menjawab kasus *persis sama* dalam ~0.1 detik tanpa perlu embedding atau query SQL.
-- **pgvector** menangkap kasus *beda kata, makna sama*, yang tidak mungkin ditangkap Redis.
-- Setelah pgvector menemukan jawaban, hasilnya disimpan juga ke Redis (`redis_set`), sehingga pertanyaan yang sama persis berikutnya langsung kena Redis.
+---
+
+### 5.4 Layer 3: Panggil LLM dan Simpan ke Dua Cache
+
+```python
+# Panggil llama-server
+llm_start = time.monotonic()
+resp = await client.post(LLAMA_BASE_URL + "/v1/chat/completions", json=payload)
+response_text = resp.json()["choices"][0]["message"]["content"]
+latency_ms = (time.monotonic() - llm_start) * 1000
+
+# Simpan ke pgvector (semantic cache)
+cur.execute(
+    "INSERT INTO llm_cache (prompt, response, embedding) VALUES (%s, %s, %s)",
+    (request.message, response_text, query_vector)
+)
+conn.commit()
+
+# Simpan ke Redis (exact cache)
+redis_client.set(cache_key, response_text, ex=CACHE_TTL)
+```
+
+**Mengapa simpan ke dua tempat?**
+- pgvector: untuk query yang *maknanya serupa* di masa depan
+- Redis: untuk query yang *persis sama* di masa depan (lebih cepat, ~0.1ms vs ~150ms)
+
+---
+
+### 5.5 Pencatatan Metrik dengan Redis Pipeline
+
+```python
+# Setelah mendapat respons (dari sumber mana pun):
+pipe = redis_client.pipeline()   # kumpulkan perintah, kirim sekaligus
+
+pipe.hincrby("p7:metrics", "requests_total", 1)     # total semua request
+pipe.hincrby("p7:metrics", f"source_{source}", 1)   # source_redis / source_semantic / source_llm
+
+pipe.lpush("p7:latency_ms", round(latency_ms, 2))   # tambah ke depan list latency
+pipe.ltrim("p7:latency_ms", 0, 499)                 # jaga list max 500 item (jendela geser)
+
+pipe.execute()   # satu round-trip ke Redis, bukan 4x
+```
+
+**Struktur data di Redis:**
+```
+HASH p7:metrics:
+  requests_total: 42
+  source_redis: 10
+  source_semantic: 8
+  source_llm: 24
+
+LIST p7:latency_ms (max 500 item):
+  [58.2, 62.1, 143.7, 5821.3, 148.9, ...]
+  ← item terbaru ada di indeks 0
+```
+
+---
+
+### 5.6 Logging ke PostgreSQL (`request_logs`)
+
+```python
+# Setiap request (setelah mendapat respons):
+cur.execute(
+    "INSERT INTO request_logs "
+    "(prompt, response, source, similarity, latency_ms) "
+    "VALUES (%s, %s, %s, %s, %s)",
+    (request.message, response_text, source, similarity, latency_ms)
+)
+conn.commit()
+# Kolom 'feedback' DEFAULT NULL (diisi kemudian via /feedback)
+# Kolom 'created_at' DEFAULT now() (otomatis diisi DB)
+```
+
+---
+
+### 5.7 Alur `/chat` Lengkap (Decision Tree)
+
+```
+POST /chat masuk
+        │
+        └── llama-server tidak ready? → 503
+        │
+        ▼
+[A] make_cache_key(message, temperature, max_tokens)
+        │
+        ▼
+[B] Redis GET cache_key
+        ├─ HIT  → source="redis", latency ≍ 1ms
+        └─ MISS → lanjut ke C
+        │
+        ▼
+[C] embed(message) → query_vector[384]
+        │
+        ▼
+[D] pgvector: SELECT ... ORDER BY embedding <=> query_vector LIMIT 1
+        ├─ similarity >= 0.85 → source="semantic", latency ≍ 150ms
+        │                        + simpan ke Redis
+        └─ similarity < 0.85  → lanjut ke E
+        │
+        ▼
+[E] llama-server POST /v1/chat/completions
+        │  (ini yang paling lambat: 3–10 detik di CPU)
+        ▼
+    simpan ke pgvector + Redis
+    source="llm", latency ≍ 5000ms
+        │
+        ▼ [Selalu terjadi, untuk semua source]
+[F] request_logs INSERT (prompt, response, source, latency_ms)
+[G] Redis pipeline: HINCRBY metrics, LPUSH latency
+[H] return {response, source, request_id, similarity?, latency_ms}
+```
+
+---
+
+### 5.8 Endpoint `/metrics/online` — Baca dari Redis
+
+```python
+@app.get("/metrics/online")
+async def metrics_online():
+    # Baca semua field HASH p7:metrics sekaligus
+    raw = redis_client.hgetall("p7:metrics")
+    requests_total = int(raw.get(b"requests_total", 0))
+    source_redis   = int(raw.get(b"source_redis", 0))
+    source_semantic= int(raw.get(b"source_semantic", 0))
+    source_llm     = int(raw.get(b"source_llm", 0))
+
+    # Baca window latency (500 sampel terakhir)
+    raw_latencies = redis_client.lrange("p7:latency_ms", 0, -1)  # ambil semua
+    latencies = [float(v) for v in raw_latencies]
+
+    # Hitung percentile dari list
+    p50 = sorted(latencies)[len(latencies) // 2] if latencies else 0
+    p95 = sorted(latencies)[int(len(latencies) * 0.95)] if latencies else 0
+
+    cache_hit_rate = (source_redis + source_semantic) / requests_total if requests_total else 0
+
+    return {
+        "requests_total": requests_total,
+        "by_source": {"redis": source_redis, "semantic": source_semantic, "llm": source_llm},
+        "cache_hit_rate": round(cache_hit_rate, 3),
+        "latency_ms": {"avg": round(sum(latencies)/len(latencies),2), "p50": p50, "p95": p95},
+    }
+```
+
+---
+
+### 5.9 Endpoint `/metrics/offline` — Baca dari PostgreSQL
+
+```python
+# Query aggregasi dari request_logs (7 hari terakhir by default)
+cur.execute("""
+    SELECT
+        COUNT(*)                                             AS total,
+        COUNT(*) FILTER (WHERE source = 'redis')             AS redis_hits,
+        COUNT(*) FILTER (WHERE source = 'semantic')          AS semantic_hits,
+        AVG(latency_ms) FILTER (WHERE source = 'llm')        AS avg_llm_latency,
+        percentile_cont(0.95) WITHIN GROUP
+            (ORDER BY latency_ms)                            AS p95_latency,
+        AVG(similarity) FILTER (WHERE source = 'semantic')   AS avg_similarity,
+        COUNT(feedback)                                      AS rated_count,
+        COUNT(*) FILTER (WHERE feedback = true)              AS likes
+    FROM request_logs
+    WHERE created_at >= now() - make_interval(days => %s)
+""", (days,))
+```
+
+**Perbedaan metrik online vs offline:**
+
+|              | Online (Redis)      | Offline (PostgreSQL)          |
+| ------------ | ------------------- | ----------------------------- |
+| Kecepatan    | ~1ms                | ~10–100ms                     |
+| Retensi      | Sampai TTL / flush  | Permanen                      |
+| Granularitas | Aggregate saja      | Per-row, bisa filter dan join |
+| Cocok untuk  | Dashboard real-time | Analisis, laporan, audit      |
 
 ---
 
@@ -356,14 +485,14 @@ Contoh hasil (dipersingkat):
 
 ## 7. Membaca Metrik: Contoh Interpretasi
 
-| Metrik | Arti | Target awal yang wajar |
-|--------|------|------------------------|
-| `cache_hit_rate` | Persentase request tidak perlu LLM | > 30% untuk FAQ berulang |
-| `avg_llm` vs `avg_cache_hit` | Selisih ini adalah penghematan per request | cache hit jauh lebih kecil |
-| `p95` | 5% request terlambat terdiri dari ini atau lebih | makin rendah makin baik |
-| `estimated_time_saved_s` | Perkiraan total detik yang dihemat cache | naik seiring hit rate |
-| `avg_semantic_similarity` | Rata-rata kemiripan hit semantik | tinggi tapi tidak terlalu dekat 1.0 |
-| `like_ratio` | Proporsi jawaban yang disukai user | makin tinggi makin baik |
+| Metrik                       | Arti                                             | Target awal yang wajar              |
+| ---------------------------- | ------------------------------------------------ | ----------------------------------- |
+| `cache_hit_rate`             | Persentase request tidak perlu LLM               | > 30% untuk FAQ berulang            |
+| `avg_llm` vs `avg_cache_hit` | Selisih ini adalah penghematan per request       | cache hit jauh lebih kecil          |
+| `p95`                        | 5% request terlambat terdiri dari ini atau lebih | makin rendah makin baik             |
+| `estimated_time_saved_s`     | Perkiraan total detik yang dihemat cache         | naik seiring hit rate               |
+| `avg_semantic_similarity`    | Rata-rata kemiripan hit semantik                 | tinggi tapi tidak terlalu dekat 1.0 |
+| `like_ratio`                 | Proporsi jawaban yang disukai user               | makin tinggi makin baik             |
 
 Jika `like_ratio` rendah sementara `cache_hit_rate` tinggi, itu tanda threshold terlalu longgar: jawaban lama dipakai untuk pertanyaan yang sebenarnya berbeda.
 
@@ -371,17 +500,17 @@ Jika `like_ratio` rendah sementara `cache_hit_rate` tinggi, itu tanda threshold 
 
 ## 8. Troubleshooting
 
-| Gejala | Penyebab umum | Solusi |
-|--------|---------------|--------|
-| `Redis tidak tersedia` saat startup | Container Redis belum jalan | `docker compose up -d`, cek `docker compose ps` |
-| `redis_connected: false` | Port atau `REDIS_URL` salah | Pastikan `REDIS_URL=redis://localhost:6379/0` |
-| `Database tidak tersedia` | Postgres belum healthy | Tunggu status `healthy` di `docker compose ps` |
-| `extension "vector" is not available` | Image bukan pgvector | Pakai image `pgvector/pgvector:pg16-trixie` |
-| `/metrics/online` 503 | Redis mati | Jalankan Redis; metrik online tidak tersedia tanpanya |
-| llama-server tidak siap | Model GGUF atau `LLAMA_PORT` salah | Cek `models/` dan `backend/llama_server_p7.log` |
-| Port 8087 sudah dipakai | Instance P7 lain masih jalan | Hentikan proses lama atau ganti `LLAMA_PORT` |
-| Semua request `llm` terus | Threshold terlalu tinggi atau cache kosong | Turunkan `SEMANTIC_THRESHOLD` sedikit (mis. 0.80) |
-| Reset metrik online | Redis di-flush | `docker exec redis_cache redis-cli del p7:metrics p7:latency_ms` |
+| Gejala                                | Penyebab umum                              | Solusi                                                           |
+| ------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------- |
+| `Redis tidak tersedia` saat startup   | Container Redis belum jalan                | `docker compose up -d`, cek `docker compose ps`                  |
+| `redis_connected: false`              | Port atau `REDIS_URL` salah                | Pastikan `REDIS_URL=redis://localhost:6379/0`                    |
+| `Database tidak tersedia`             | Postgres belum healthy                     | Tunggu status `healthy` di `docker compose ps`                   |
+| `extension "vector" is not available` | Image bukan pgvector                       | Pakai image `pgvector/pgvector:pg16-trixie`                      |
+| `/metrics/online` 503                 | Redis mati                                 | Jalankan Redis; metrik online tidak tersedia tanpanya            |
+| llama-server tidak siap               | Model GGUF atau `LLAMA_PORT` salah         | Cek `models/` dan `backend/llama_server_p7.log`                  |
+| Port 8087 sudah dipakai               | Instance P7 lain masih jalan               | Hentikan proses lama atau ganti `LLAMA_PORT`                     |
+| Semua request `llm` terus             | Threshold terlalu tinggi atau cache kosong | Turunkan `SEMANTIC_THRESHOLD` sedikit (mis. 0.80)                |
+| Reset metrik online                   | Redis di-flush                             | `docker exec redis_cache redis-cli del p7:metrics p7:latency_ms` |
 
 ---
 
