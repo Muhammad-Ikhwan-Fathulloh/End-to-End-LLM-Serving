@@ -121,6 +121,27 @@ Karena UUID bisa dibuat di sisi server tanpa perlu query ke DB terlebih dahulu, 
 
 ---
 
+### 4.3 Diagram Alur `/chat`
+
+```mermaid
+flowchart TD
+    A(["POST /chat — request.message"]) --> B{"llama-server ready?"}
+    B -- "Tidak" --> C(["503 Service Unavailable"])
+    B -- "Ya" --> D["POST /v1/chat/completions\nke llama-server — tanpa RAG"]
+    D --> E["Dapat response_text dari LLM"]
+    E --> F["uuid.uuid4()\n→ interaction_id unik"]
+    F --> G["embed_model.encode(message)\n→ embedding float32 x384"]
+    G --> H{"DB tersedia?"}
+    H -- "Ya" --> I["INSERT INTO interactions\n(id, prompt, response, embedding)\nfeedback = NULL"]
+    H -- "Tidak" --> J["Skip simpan\nchat tetap berjalan"]
+    I --> K["return {interaction_id, response}"]
+    J --> K
+
+    style C fill:#dc2626,color:#fff
+    style K fill:#16a34a,color:#fff
+    style J fill:#f59e0b,color:#fff
+```
+
 ### 4.3 Alur `/chat` — Tahap per Tahap
 
 ```python
@@ -168,6 +189,22 @@ return {"interaction_id": interaction_id, "response": response_text}
 ```
 
 ---
+
+### 4.4 Diagram Alur `/feedback`
+
+```mermaid
+flowchart TD
+    A(["POST /feedback\n{interaction_id, is_like}"]) --> B{"DB tersedia?"}
+    B -- "Tidak" --> C(["500 Internal Server Error"])
+    B -- "Ya" --> D["UPDATE interactions\nSET feedback = is_like\nWHERE interaction_id = ..."]
+    D --> E{"rowcount > 0?"}
+    E -- "Ya — data diupdate" --> F(["return {status: success}"])
+    E -- "Tidak — ID tidak ditemukan" --> G(["return {status: success}\n⚠️ silent, tidak 404"])
+
+    style C fill:#dc2626,color:#fff
+    style F fill:#16a34a,color:#fff
+    style G fill:#f59e0b,color:#fff
+```
 
 ### 4.4 Alur `/feedback` — Update Penilaian
 

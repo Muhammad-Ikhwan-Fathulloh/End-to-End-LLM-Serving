@@ -83,24 +83,27 @@ Mengembalikan `app`, `llama_server_alive`, dan `llama_server_ready`.
 
 ### 4.1 Startup: apa yang terjadi saat `uvicorn` dijalankan?
 
-```
-uvicorn p1_basic_llm:app --port 8001
-    │
-    ├─ [1] load_dotenv()          ← baca backend/.env ke os.environ
-    ├─ [2] Baca semua konstanta   ← LLAMA_PORT, LLAMA_NGL, LLAMA_THREADS, dst.
-    ├─ [3] lifespan() dipanggil
-    │       ├─ httpx.AsyncClient() dibuat → disimpan di state["client"]
-    │       ├─ init DB (tidak ada di P1, baru di P3+)
-    │       └─ start_llama_server()
-    │               ├─ Cek file llama-server.exe  → RuntimeError jika tidak ada
-    │               ├─ Cek file model .gguf       → RuntimeError jika tidak ada
-    │               ├─ subprocess.Popen(cmd)      ← jalankan llama-server sebagai proses anak
-    │               │   flag: stdout+stderr → llama_server_p1.log
-    │               └─ Loop polling /health tiap 1 detik
-    │                       ├─ process.poll() ≠ None → server mati, raise RuntimeError
-    │                       ├─ GET /health → 200 OK → state["ready"] = True → selesai
-    │                       └─ timeout (60 dtk)    → raise RuntimeError
-    └─ FastAPI siap menerima request
+```mermaid
+flowchart TD
+    A(["uvicorn p1_basic_llm:app --port 8001"]) --> B["load_dotenv() — baca .env"]
+    B --> C["Baca konstanta\nLLAMA_PORT · LLAMA_NGL · LLAMA_THREADS"]
+    C --> D["lifespan() dipanggil"]
+    D --> E["Buat httpx.AsyncClient\ndisimpan di state['client']"]
+    E --> F["start_llama_server()"]
+    F --> G{"llama-server.exe\ndan model .gguf ada?"}
+    G -- "Tidak" --> H(["RuntimeError — file tidak ditemukan"])
+    G -- "Ya" --> I["subprocess.Popen\nstdout+stderr → llama_server_p1.log"]
+    I --> J["Loop polling GET /health\nsetiap 1 detik"]
+    J --> K{"Hasil poll?"}
+    K -- "process mati" --> L(["RuntimeError — server crash"])
+    K -- "GET /health = 200 OK" --> M["state['ready'] = True"]
+    K -- "Timeout 60 dtk" --> N(["RuntimeError — tidak siap"])
+    M --> O(["FastAPI siap menerima request"])
+
+    style O fill:#16a34a,color:#fff
+    style H fill:#dc2626,color:#fff
+    style L fill:#dc2626,color:#fff
+    style N fill:#dc2626,color:#fff
 ```
 
 **Mengapa `127.0.0.1` bukan `localhost`?**
@@ -115,6 +118,25 @@ Membuka koneksi TCP baru setiap request mahal. Satu client yang di-reuse membuat
 ---
 
 ### 4.2 Alur `/chat` — setiap request
+
+```mermaid
+flowchart TD
+    A(["POST /chat {message, system_prompt, temperature, max_tokens}"]) --> B{"state['ready']?"}
+    B -- "False" --> C(["503 — llama-server belum siap"])
+    B -- "True" --> D["saka.normalize(message)\n'gmn kabar?' → 'bagaimana kabar?'"]
+    D --> E["Buat payload OpenAI-compatible\nrole:system = system_prompt + instruksi ID\nrole:user = normalized_message"]
+    E --> F["POST /v1/chat/completions\nke llama-server :8081"]
+    F -- "ConnectError" --> G(["503 — llama-server mati"])
+    F -- "Bukan JSON" --> H(["502 — respons tidak valid"])
+    F -- "OK" --> I["Ambil choices[0].message.content"]
+    I --> J(["return {original_input, normalized_input, response}"])
+
+    style C fill:#dc2626,color:#fff
+    style G fill:#dc2626,color:#fff
+    style H fill:#dc2626,color:#fff
+    style J fill:#16a34a,color:#fff
+    style D fill:#0284c7,color:#fff
+```
 
 ```python
 # Langkah 1 — Guard: pastikan llama-server sudah siap

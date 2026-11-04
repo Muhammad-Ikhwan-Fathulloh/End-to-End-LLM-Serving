@@ -85,25 +85,21 @@ Sama dengan P1.
 
 ### 4.1 Startup: Inisialisasi DuckDB dan Embed Dokumen Awal
 
-```
-uvicorn p5_rag_duckdb:app --port 8005
-    │
-    ├─ [1] embed_model = SentenceTransformer("all-MiniLM-L6-v2")
-    │       ← model di-load ke memori (≍ 22 MB), dilakukan SEKALI di startup
-    │
-    ├─ [2] lifespan() → init_duckdb()
-    │       ├─ duckdb.connect(DUCKDB_PATH)   ← ":memory:" (default) atau path file
-    │       ├─ CREATE TABLE IF NOT EXISTS documents (
-    │       │       id INTEGER PRIMARY KEY,
-    │       │       content TEXT,
-    │       │       embedding FLOAT[384]    ← array float tetap berukuran 384
-    │       │   )
-    │       └─ SELECT COUNT(*) FROM documents
-    │               ├─ = 0 (kosong) → embed semua DOCUMENTS dan INSERT
-    │               └─ > 0 (sudah ada) → skip (gunakan data yang ada)
-    │
-    ├─ [3] start_llama_server()   ← sama dengan P1
-    └─ FastAPI siap
+```mermaid
+flowchart TD
+    A(["uvicorn p5_rag_duckdb:app --port 8005"]) --> B["SentenceTransformer\n'all-MiniLM-L6-v2' loaded ke memori"]
+    B --> C["lifespan() → init_duckdb()"]
+    C --> D["duckdb.connect(DUCKDB_PATH)\n':memory:' atau path file"]
+    D --> E["CREATE TABLE IF NOT EXISTS documents\nid · content · embedding FLOAT[384]"]
+    E --> F{"SELECT COUNT(*) = 0?"}
+    F -- "Kosong" --> G["embed tiap DOCUMENT\nINSERT INTO documents"]
+    F -- "Sudah ada data" --> H["Skip insert\npakai data yang ada"]
+    G --> I["start_llama_server()"]
+    H --> I
+    I --> J(["FastAPI siap"])
+
+    style J fill:#16a34a,color:#fff
+    style G fill:#2563eb,color:#fff
 ```
 
 **List `DOCUMENTS` di kode:**
@@ -135,6 +131,24 @@ con.executemany(
 ```
 
 ---
+
+### 4.3 Diagram Alur `/chat` — RAG dengan DuckDB
+
+```mermaid
+flowchart TD
+    A(["POST /chat — message"]) --> B["embed_model.encode(message)\n→ query_vector float32 x384"]
+    B --> C["DuckDB\nSELECT content, array_cosine_similarity(embedding, ?)\nFROM documents ORDER BY similarity DESC LIMIT 1"]
+    C --> D{"row ada?"}
+    D -- "Tidak" --> E["context = ''\nsimilarity = null"]
+    D -- "Ya" --> F["context = row[0]\nsimilarity = row[1]"]
+    E --> G
+    F --> G["Buat prompt RAG:\n'Context: {context}\n\nQuestion: {message}'"]
+    G --> H["POST /v1/chat/completions\nke llama-server"]
+    H --> I["return {response, context, similarity}"]
+
+    style I fill:#16a34a,color:#fff
+    style H fill:#7c3aed,color:#fff
+```
 
 ### 4.3 Alur `/chat` — RAG dengan DuckDB
 

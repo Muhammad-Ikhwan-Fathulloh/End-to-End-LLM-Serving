@@ -154,28 +154,23 @@ curl http://127.0.0.1:8007/health
 
 ### 5.1 Startup: Tiga Lapis Inisialisasi
 
-```
-uvicorn p7_redis_metrics:app --port 8007
-    │
-    ├─ [1] embed_model = SentenceTransformer("all-MiniLM-L6-v2")  ← load SEKALI
-    │
-    ├─ [2] lifespan()
-    │       ├─ A. init_redis()
-    │       │       ├─ redis.Redis.from_url(REDIS_URL)
-    │       │       ├─ redis_client.ping()    ← cek koneksi
-    │       │       ├─ OK    → state["redis"] = client, log "Redis siap."
-    │       │       └─ Error → state["redis"] = None, app tetap jalan (degradasi graceful)
-    │       │
-    │       ├─ B. init_db()
-    │       │       ├─ CREATE EXTENSION IF NOT EXISTS vector
-    │       │       ├─ register_vector(conn)
-    │       │       ├─ CREATE TABLE llm_cache (id, prompt, response, embedding vector(384))
-    │       │       ├─ CREATE INDEX hnsw ON llm_cache (embedding vector_cosine_ops)
-    │       │       └─ CREATE TABLE request_logs (id, created_at, prompt, response,
-    │       │                                     source, similarity, latency_ms, feedback)
-    │       │
-    │       └─ C. start_llama_server()   ← sama dengan P1
-    └─ FastAPI siap
+```mermaid
+flowchart TD
+    A(["uvicorn p7_redis_metrics:app --port 8007"]) --> B["SentenceTransformer\nall-MiniLM-L6-v2 loaded"]
+    B --> C["lifespan()"]
+    C --> D["A: init_redis()"]
+    D --> E["redis.Redis.from_url(REDIS_URL)\nping() — cek koneksi"]
+    E -- "OK" --> F["state['redis'] = client\nlog: Redis siap"]
+    E -- "Error" --> G["state['redis'] = None\napp tetap jalan tanpa cache"]
+    F --> H
+    G --> H["B: init_db()"]
+    H --> I["CREATE EXTENSION vector\nregister_vector\nCREATE TABLE llm_cache\nCREATE INDEX HNSW\nCREATE TABLE request_logs"]
+    I --> J["C: start_llama_server()"]
+    J --> K(["FastAPI siap — 3 lapis cache aktif"])
+
+    style K fill:#16a34a,color:#fff
+    style G fill:#f59e0b,color:#fff
+    style I fill:#0284c7,color:#fff
 ```
 
 ---
@@ -323,39 +318,34 @@ conn.commit()
 
 ### 5.7 Alur `/chat` Lengkap (Decision Tree)
 
-```
-POST /chat masuk
-        │
-        └── llama-server tidak ready? → 503
-        │
-        ▼
-[A] make_cache_key(message, temperature, max_tokens)
-        │
-        ▼
-[B] Redis GET cache_key
-        ├─ HIT  → source="redis", latency ≍ 1ms
-        └─ MISS → lanjut ke C
-        │
-        ▼
-[C] embed(message) → query_vector[384]
-        │
-        ▼
-[D] pgvector: SELECT ... ORDER BY embedding <=> query_vector LIMIT 1
-        ├─ similarity >= 0.85 → source="semantic", latency ≍ 150ms
-        │                        + simpan ke Redis
-        └─ similarity < 0.85  → lanjut ke E
-        │
-        ▼
-[E] llama-server POST /v1/chat/completions
-        │  (ini yang paling lambat: 3–10 detik di CPU)
-        ▼
-    simpan ke pgvector + Redis
-    source="llm", latency ≍ 5000ms
-        │
-        ▼ [Selalu terjadi, untuk semua source]
-[F] request_logs INSERT (prompt, response, source, latency_ms)
-[G] Redis pipeline: HINCRBY metrics, LPUSH latency
-[H] return {response, source, request_id, similarity?, latency_ms}
+```mermaid
+flowchart TD
+    A(["POST /chat {message, temperature, max_tokens}"]) --> B{"llama-server ready?"}
+    B -- "Tidak" --> ERR(["503 Service Unavailable"])
+    B -- "Ya" --> C["make_cache_key\nSHA-256 hash"]
+
+    C --> D["Layer 1: Redis GET cache_key"]
+    D -- "HIT ⚡ ~1ms" --> LOG
+    D -- "MISS" --> E["embed_model.encode(message)\n→ query_vector x384"]
+
+    E --> F["Layer 2: pgvector\nSELECT ... ORDER BY embedding<=>q LIMIT 1"]
+    F -- "similarity >= 0.85\n⚡ ~150ms" --> G["Simpan ke Redis juga"]
+    G --> LOG
+    F -- "similarity < 0.85" --> H["Layer 3: llama-server\nPOST /v1/chat/completions\n⌛ ~3-10 detik di CPU"]
+
+    H --> I["INSERT INTO llm_cache\n(pgvector semantic cache)"]
+    I --> J["Redis SET cache_key\n(exact cache, TTL 1 jam)"]
+    J --> LOG
+
+    LOG["INSERT INTO request_logs\nprompt · response · source · latency_ms"]
+    LOG --> MET["Redis pipeline\nHINCRBY metrics · LPUSH latency"]
+    MET --> RET(["return {response, source, request_id, similarity?, latency_ms}"])
+
+    style ERR fill:#dc2626,color:#fff
+    style RET fill:#16a34a,color:#fff
+    style D fill:#ef4444,color:#fff
+    style F fill:#3b82f6,color:#fff
+    style H fill:#7c3aed,color:#fff
 ```
 
 ---

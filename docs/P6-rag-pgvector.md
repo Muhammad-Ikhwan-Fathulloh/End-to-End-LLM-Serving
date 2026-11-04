@@ -396,17 +396,18 @@ Sama dengan P1.
 
 ### 8.1 Startup
 
-```
-uvicorn p6_rag_pgvector:app --port 8006
-    │
-    ├─ [1] load_dotenv()        ← baca backend/.env
-    ├─ [2] embed_model = SentenceTransformer("all-MiniLM-L6-v2")
-    │       ← model di-load ke memori SATU KALI (≍ 22 MB)
-    ├─ [3] lifespan()
-    │       ├─ httpx.AsyncClient dibuat (dipakai ulang oleh /chat)
-    │       ├─ init_db()    ← buat tabel documents di PostgreSQL
-    │       └─ start_llama_server()  ← jalankan llama-server.exe sebagai subprocess
-    └─ FastAPI siap
+```mermaid
+flowchart TD
+    A(["uvicorn p6_rag_pgvector:app --port 8006"]) --> B["load_dotenv() — baca .env"]
+    B --> C["SentenceTransformer\n'all-MiniLM-L6-v2' loaded \u224d22MB"]
+    C --> D["lifespan()"]
+    D --> E["Buat httpx.AsyncClient"]
+    E --> F["init_db()\nCREATE EXTENSION vector\nCREATE TABLE documents"]
+    F --> G["start_llama_server()"]
+    G --> H(["FastAPI siap — /add-text & /chat aktif"])
+
+    style H fill:#16a34a,color:#fff
+    style F fill:#0284c7,color:#fff
 ```
 
 ---
@@ -449,6 +450,30 @@ def init_db(max_retries=5, retry_delay=2.0):
 
 ---
 
+### 8.3 Diagram Alur `POST /add-text`
+
+```mermaid
+flowchart TD
+    A(["POST /add-text\n{texts: ['teks1','teks2',...]}"])
+    A --> B["get_db_connection()"]
+    B --> C{"DB tersedia?"}
+    C -- "Tidak" --> D(["500 Database connection failed"])
+    C -- "Ya" --> E["Mulai transaksi"]
+    E --> F{"Loop tiap teks"}
+    F -- "Kosong / spasi" --> F
+    F -- "Ada isi" --> G["embed_model.encode(text)\n→ float32 x384"]
+    G --> H["INSERT INTO documents\n(content, embedding)"]
+    H --> F
+    F -- "Selesai" --> I["conn.commit() — atomik"]
+    I --> J(["return {status: success, inserted: N}"])
+    E -- "Exception" --> K["conn.rollback()\nbatalkan semua"]
+    K --> L(["500 Database error"])
+
+    style D fill:#dc2626,color:#fff
+    style L fill:#dc2626,color:#fff
+    style J fill:#16a34a,color:#fff
+```
+
 ### 8.3 Alur `POST /add-text` — Indexing Dokumen
 
 ```python
@@ -489,6 +514,28 @@ return {"status": "success", "inserted": inserted_count}
 Jika insert ke-3 dari 5 gagal, transaksi di-rollback sehingga tidak ada data setengah-tersimpan.
 
 ---
+
+### 8.4 Diagram Alur `POST /chat`
+
+```mermaid
+flowchart TD
+    A(["POST /chat {message}"]) --> B{"llama-server ready?"}
+    B -- "Tidak" --> C(["503 Service Unavailable"])
+    B -- "Ya" --> D["embed_model.encode(message)\n→ embedding float32 x384"]
+    D --> E{"DB tersedia?"}
+    E -- "Ya" --> F["SELECT content FROM documents\nORDER BY embedding<=>q LIMIT 1"]
+    F --> G["context = dokumen terdekat"]
+    E -- "DB mati" --> H["context = ''\ndegradasi graceful"]
+    G --> I
+    H --> I["Buat prompt RAG:\n'Context: {context}\n\nQuestion: {message}'"]
+    I --> J["POST /v1/chat/completions\nke llama-server"]
+    J --> K["return {response, context}"]
+
+    style C fill:#dc2626,color:#fff
+    style K fill:#16a34a,color:#fff
+    style H fill:#f59e0b,color:#fff
+    style J fill:#7c3aed,color:#fff
+```
 
 ### 8.4 Alur `POST /chat` — Retrieval + Generation
 

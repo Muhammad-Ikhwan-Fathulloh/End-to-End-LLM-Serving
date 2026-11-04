@@ -102,6 +102,22 @@ Menghapus `system_prompt` dari request model memastikan **tidak ada client yang 
 
 ---
 
+### 4.2 Diagram Alur `/chat`
+
+```mermaid
+flowchart TD
+    A(["POST /chat {message, temperature, max_tokens}"]) --> B{"state['ready']?"}
+    B -- "False" --> C(["503 — llama-server belum siap"])
+    B -- "True" --> D["saka.normalize(message)\nNormalisasi bahasa Indonesia"]
+    D --> E["Buat payload\nrole:system = 'Jawablah dalam Bahasa Indonesia yang formal dan santun.'\nrole:user = normalized"]
+    E --> F["POST /v1/chat/completions\nke llama-server :8082\ntemperature default = 0.5"]
+    F --> G(["return {original, normalized, response}"])
+
+    style C fill:#dc2626,color:#fff
+    style G fill:#16a34a,color:#fff
+    style E fill:#0284c7,color:#fff
+```
+
 ### 4.2 Alur `/chat` — Tahap per Tahap
 
 ```python

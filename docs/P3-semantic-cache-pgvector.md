@@ -152,37 +152,21 @@ Retry sampai 5x dengan jeda 2 detik berguna saat PostgreSQL masih starting up (t
 
 ### 5.3 Alur `/chat` — Cache Decision Tree
 
-```
-request.message masuk
-        │
-        ▼
-[1] embed_model.encode(request.message)
-    → query_vector: array float32[384]
-        │
-        ▼
-[2] SELECT response, 1 - (embedding <=> query_vector) AS cosine_similarity
-    FROM semantic_cache
-    ORDER BY embedding <=> query_vector   ← cosine DISTANCE terkecil
-    LIMIT 1
-        │
-        ├─ row = None (tabel kosong)
-        │   └─ langsung ke [4]
-        │
-        ├─ row[1] >= 0.8 (CACHE HIT)
-        │   └─ return {similarity: row[1], response: row[0], cached: True}
-        │       (llama-server TIDAK dipanggil, hemat waktu & resource)
-        │
-        └─ row[1] < 0.8 (CACHE MISS)
-                │
-                ▼
-        [4] POST /v1/chat/completions ke llama-server
-                │
-                ▼
-        [5] INSERT INTO semantic_cache (prompt, response, embedding)
-            ← simpan pasangan Q-A baru ke cache
-                │
-                ▼
-        [6] return {response: ..., cached: False}
+```mermaid
+flowchart TD
+    A(["POST /chat — request.message"]) --> B["embed_model.encode(message)\n→ query_vector float32 x384"]
+    B --> C["pgvector\nSELECT response, 1-(embedding<=>q)\nFROM semantic_cache\nORDER BY embedding<=>q LIMIT 1"]
+    C --> D{"row ada?"}
+    D -- "Tabel kosong" --> F
+    D -- "similarity >= 0.8\nCACHE HIT ✅" --> E["return\n{similarity, response, cached: true}"]
+    D -- "similarity < 0.8\nCACHE MISS ❌" --> F["POST /v1/chat/completions\nke llama-server"]
+    F --> G["Dapat response_text dari LLM"]
+    G --> H["INSERT INTO semantic_cache\n(prompt, response, embedding)"]
+    H --> I["return {response, cached: false}"]
+
+    style E fill:#16a34a,color:#fff
+    style I fill:#2563eb,color:#fff
+    style F fill:#d97706,color:#fff
 ```
 
 ---
