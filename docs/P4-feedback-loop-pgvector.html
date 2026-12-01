@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P4 — Feedback Loop dengan pgvector | End-to-End LLM Serving</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c0c10;
+      --bg-card: #13131a;
+      --bg-hover: #18181f;
+      --border: #252530;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --muted2: #94a3b8;
+      --indigo: #6366f1;
+      --purple: #a855f7;
+      --green: #22c55e;
+      --blue: #3b82f6;
+      --orange: #f97316;
+      --red: #ef4444;
+      --yellow: #eab308;
+      --cyan: #06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    /* ── Navbar ── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(12, 12, 16, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 1.5rem;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+    .nav-brand {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--indigo);
+      text-decoration: none;
+      white-space: nowrap;
+      margin-right: auto;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--bg-hover); }
+    .nav-sep { color: var(--border); padding: 0 0.1rem; font-size: 0.75rem; }
+
+    /* ── Layout ── */
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+
+    /* ── Page Header ── */
+    .page-header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 2rem;
+      margin-bottom: 3rem;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .badge-indigo  { background: rgba(99,102,241,0.15); color: var(--indigo); border: 1px solid rgba(99,102,241,0.3); }
+    .badge-green   { background: rgba(34,197,94,0.12);  color: var(--green);  border: 1px solid rgba(34,197,94,0.3); }
+    .badge-muted   { background: rgba(100,116,139,0.15); color: var(--muted2); border: 1px solid var(--border); }
+    .badge-orange  { background: rgba(249,115,22,0.12); color: var(--orange); border: 1px solid rgba(249,115,22,0.3); }
+    .badge-yellow  { background: rgba(234,179,8,0.12);  color: var(--yellow); border: 1px solid rgba(234,179,8,0.3); }
+
+    .page-title {
+      font-size: 2rem;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 0.75rem;
+      background: linear-gradient(135deg, var(--text) 0%, var(--orange) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .page-desc {
+      color: var(--muted2);
+      font-size: 0.95rem;
+      max-width: 680px;
+      line-height: 1.65;
+    }
+    .page-desc strong { color: var(--text); }
+
+    /* ── Sections ── */
+    section { margin-bottom: 3.5rem; }
+
+    .section-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(249,115,22,0.15);
+      color: var(--orange);
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      flex-shrink: 0;
+    }
+
+    .sub-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--muted2);
+      margin-bottom: 0.85rem;
+      margin-top: 1.75rem;
+    }
+    .sub-title:first-of-type { margin-top: 0; }
+
+    /* ── Prose ── */
+    p { color: var(--muted2); margin-bottom: 0.75rem; }
+    p strong { color: var(--text); }
+
+    /* ── Code blocks ── */
+    .code-wrap {
+      position: relative;
+      margin: 1rem 0;
+    }
+    .code-label {
+      position: absolute;
+      top: 0.6rem;
+      left: 1rem;
+      font-size: 0.7rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.6rem;
+      background: var(--bg-hover);
+      border: 1px solid var(--border);
+      color: var(--muted2);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 0.25rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+      z-index: 2;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--orange); background: rgba(249,115,22,0.1); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); }
+
+    pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2.75rem 1.25rem 1.25rem;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      line-height: 1.65;
+    }
+    pre code { background: none; color: var(--text); }
+
+    /* Plain codeblock (no label) */
+    .code-wrap.no-label pre { padding-top: 2.25rem; }
+
+    /* ── Inline code ── */
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82em;
+      background: rgba(249,115,22,0.1);
+      color: var(--orange);
+      padding: 0.1em 0.4em;
+      border-radius: 4px;
+    }
+
+    /* ── Syntax highlight helpers ── */
+    .kw  { color: var(--purple); }
+    .fn  { color: var(--blue); }
+    .st  { color: var(--green); }
+    .cm  { color: var(--muted); font-style: italic; }
+    .nb  { color: var(--cyan); }
+    .nu  { color: var(--orange); }
+
+    /* ── Tables ── */
+    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    thead th {
+      background: var(--bg-hover);
+      color: var(--muted2);
+      font-weight: 600;
+      text-align: left;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background 0.12s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-hover); }
+    tbody td { padding: 0.7rem 1rem; color: var(--muted2); vertical-align: top; }
+    tbody td:first-child { color: var(--text); font-weight: 500; }
+    td code { font-size: 0.8em; }
+
+    /* status pills inside table */
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .pill-red    { background: rgba(239,68,68,0.15);  color: var(--red); }
+    .pill-orange { background: rgba(249,115,22,0.12); color: var(--orange); }
+    .pill-green  { background: rgba(34,197,94,0.12);  color: var(--green); }
+    .pill-blue   { background: rgba(59,130,246,0.12); color: var(--blue); }
+
+    /* ── Steps ── */
+    .step {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      align-items: flex-start;
+    }
+    .step-num {
+      flex-shrink: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--orange), var(--yellow));
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 0.15rem;
+    }
+    .step-content { flex: 1; }
+    .step-title { font-weight: 600; color: var(--text); margin-bottom: 0.4rem; }
+    .step-desc { color: var(--muted2); font-size: 0.875rem; margin-bottom: 0.4rem; }
+
+    /* ── Callout ── */
+    .callout {
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+      border-left: 3px solid;
+      margin: 1rem 0;
+      font-size: 0.875rem;
+    }
+    .callout-info   { background: rgba(59,130,246,0.08);  border-color: var(--blue);   color: var(--muted2); }
+    .callout-warn   { background: rgba(234,179,8,0.08);   border-color: var(--yellow); color: var(--muted2); }
+    .callout-green  { background: rgba(34,197,94,0.08);   border-color: var(--green);  color: var(--muted2); }
+    .callout-orange { background: rgba(249,115,22,0.08);  border-color: var(--orange); color: var(--muted2); }
+    .callout strong { color: var(--text); }
+    .callout a { color: var(--blue); }
+
+    /* ── Diagram ── */
+    .diagram-wrap pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.5rem;
+      color: var(--cyan);
+      font-size: 0.85rem;
+      line-height: 1.8;
+    }
+
+    /* ── Bottom nav ── */
+    .bottom-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 3rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .bottom-nav a {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      padding: 0.6rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+    .bottom-nav a:hover {
+      color: var(--text);
+      border-color: var(--orange);
+      background: rgba(249,115,22,0.08);
+    }
+    .bottom-nav span { font-size: 1rem; }
+
+    /* ── Footer ── */
+    .footer {
+      background: var(--bg-card);
+      border-top: 1px solid var(--border);
+      padding: 2rem 1.5rem;
+      margin-top: 2rem;
+    }
+    .footer-inner {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .footer-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+      font-weight: 600;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .footer-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.8rem;
+      padding: 0.3rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .footer-links a:hover { color: var(--orange); border-color: var(--orange); }
+    .footer-copy {
+      margin-top: 1.25rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     NAVBAR
+══════════════════════════════════════════════ -->
+<nav class="navbar">
+  <a class="nav-brand" href="../index.html">⬡ LLM Serving</a>
+  <div class="nav-links">
+    <a href="../index.html">← Home</a>
+    <span class="nav-sep">|</span>
+    <a href="../frontend/index.html">Dashboard</a>
+    <span class="nav-sep">|</span>
+    <a href="#tujuan">Tujuan</a>
+    <a href="#langkah">Langkah</a>
+    <a href="#endpoint">Endpoint</a>
+    <a href="#kode">Kode</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════
+     MAIN
+══════════════════════════════════════════════ -->
+<main class="container">
+
+  <!-- PAGE HEADER -->
+  <header class="page-header">
+    <div class="header-badges">
+      <span class="badge badge-orange">P4</span>
+      <span class="badge badge-muted">:8004</span>
+      <span class="badge badge-yellow">⚠ Butuh Docker</span>
+    </div>
+    <h1 class="page-title">Feedback Loop dengan pgvector</h1>
+    <p class="page-desc">
+      Setiap interaksi chat <strong>dicatat ke PostgreSQL</strong> beserta embedding-nya,
+      lalu user bisa memberi penilaian <strong>like</strong> atau <strong>dislike</strong>
+      melalui endpoint <code>/feedback</code>. Data ini menjadi dasar evaluasi kualitas
+      jawaban LLM secara kuantitatif — berbeda dengan P3 yang fokus pada caching,
+      P4 fokus pada <strong>pengumpulan sinyal evaluasi</strong>.
+    </p>
+  </header>
+
+  <!-- ══ SECTION 1 — TUJUAN ══ -->
+  <section id="tujuan">
+    <h2 class="section-title">
+      <span class="section-num">1</span>Tujuan
+    </h2>
+
+    <p>
+      P4 mencatat <strong>setiap</strong> interaksi chat beserta embedding pertanyaannya,
+      lalu membiarkan user memberi penilaian <strong>like</strong> atau <strong>dislike</strong>
+      pada jawaban tertentu. Data ini bisa dipakai untuk evaluasi kualitas jawaban di kemudian hari.
+    </p>
+
+    <div class="callout callout-orange">
+      <strong>Perbedaan utama dengan P3:</strong> P4 <em>tidak</em> menjawab dari cache.
+      Setiap request selalu dikirim ke LLM — P3 menyimpan embedding untuk mencari jawaban cache,
+      sedangkan P4 menyimpan embedding hanya untuk keperluan analisis masa depan.
+      Tujuan P4 adalah <strong>evaluasi</strong>, bukan optimasi latency.
+    </div>
+
+    <div class="callout callout-info">
+      <strong>Prasyarat:</strong> Docker berjalan (<code>docker compose up -d</code>),
+      venv aktif, dependensi terpasang, model <code>.gguf</code> ada di <code>models/</code>,
+      dan <code>llama-server.exe</code> ada di <code>backend/bin/</code>.
+      Lihat <a href="00-setup.html">00-setup.html</a>.
+    </div>
+
+    <h3 class="sub-title">Diagram Alur</h3>
+    <div class="diagram-wrap">
+      <pre><code>POST /chat ──► llama-server ──► simpan (id, prompt, response, embedding) ──► {interaction_id, response}
+                   │
+                   └── TIDAK ada cache lookup, SELALU ke LLM
+
+POST /feedback {interaction_id, is_like} ──► UPDATE interactions SET feedback = is_like</code></pre>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 2 — LANGKAH ══ -->
+  <section id="langkah">
+    <h2 class="section-title">
+      <span class="section-num">2</span>Langkah Menjalankan
+    </h2>
+
+    <!-- Langkah 1 -->
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <div class="step-title">Nyalakan PostgreSQL + pgvector via Docker</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>docker compose up -d</code></pre>
+        </div>
+        <div class="step-desc">
+          Tunggu hingga container <code>postgres</code> berstatus <strong>healthy</strong>.
+          pgweb tersedia di <a href="http://localhost:8081" style="color:var(--blue)">http://localhost:8081</a>.
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 2 -->
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <div class="step-title">Pastikan setup umum selesai</div>
+        <div class="step-desc">
+          venv aktif, dependensi terpasang (<code>pip install -r requirements.txt</code>),
+          model ada di <code>models/</code>.
+          Lihat <a href="00-setup.html" style="color:var(--blue)">00-setup.html</a>.
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 3 -->
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <div class="step-title">Jalankan server P4</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>cd backend
+venv\Scripts\activate
+uvicorn p4_feedback_pgvector:app --port 8004</code></pre>
+        </div>
+        <div class="step-desc">
+          Tunggu dua log muncul:
+          <code>[P4] Database siap — tabel 'interactions' sudah tersedia.</code>
+          lalu <code>[P4] llama-server siap.</code>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 4 -->
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-content">
+        <div class="step-title">Kirim pertanyaan dan simpan <code>interaction_id</code></div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8004/chat \
+  -H "Content-Type: application/json" \
+  -d "{\"message\":\"Apa itu pgvector?\",\"max_tokens\":128}"</code></pre>
+        </div>
+        <div class="step-desc">Respons yang diharapkan:</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>{
+  "interaction_id": "7c1e9c0b-4f2a-4b3d-8c1e-9c0b4f2a4b3d",
+  "response": "pgvector adalah ekstensi PostgreSQL untuk menyimpan dan mencari vektor..."
+}</code></pre>
+        </div>
+        <div class="step-desc">Catat nilai <code>interaction_id</code> — dibutuhkan untuk langkah 5 dan 6.</div>
+      </div>
+    </div>
+
+    <!-- Langkah 5 -->
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-content">
+        <div class="step-title">Beri like pada jawaban</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8004/feedback \
+  -H "Content-Type: application/json" \
+  -d "{\"interaction_id\":\"7c1e9c0b-4f2a-4b3d-8c1e-9c0b4f2a4b3d\",\"is_like\":true}"</code></pre>
+        </div>
+        <div class="step-desc">Ganti UUID di atas dengan nilai asli dari langkah 4.</div>
+      </div>
+    </div>
+
+    <!-- Langkah 6 -->
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-content">
+        <div class="step-title">Beri dislike (uji nilai <code>false</code>)</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8004/feedback \
+  -H "Content-Type: application/json" \
+  -d "{\"interaction_id\":\"7c1e9c0b-4f2a-4b3d-8c1e-9c0b4f2a4b3d\",\"is_like\":false}"</code></pre>
+        </div>
+        <div class="step-desc">
+          Kolom <code>feedback</code> di tabel akan diperbarui menjadi <code>FALSE</code>.
+          Kolom bisa diupdate berulang kali — nilai terakhir yang berlaku.
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 7 -->
+    <div class="step">
+      <div class="step-num">7</div>
+      <div class="step-content">
+        <div class="step-title">Verifikasi data di pgweb</div>
+        <div class="step-desc">
+          Buka <a href="http://localhost:8081" style="color:var(--blue)">http://localhost:8081</a>,
+          lalu jalankan query berikut:
+        </div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>SELECT interaction_id, LEFT(prompt, 40) AS prompt, feedback
+FROM interactions
+ORDER BY interaction_id;</code></pre>
+        </div>
+        <div class="step-desc">
+          Kolom <code>feedback</code>: <code>NULL</code> = belum dinilai,
+          <code>true</code> = like, <code>false</code> = dislike.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 3 — ENDPOINT ══ -->
+  <section id="endpoint">
+    <h2 class="section-title">
+      <span class="section-num">3</span>Endpoint
+    </h2>
+
+    <h3 class="sub-title"><code>POST /chat</code></h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Default</th>
+            <th>Batas</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>message</code></td>
+            <td>string</td>
+            <td><span class="pill pill-red">wajib</span></td>
+            <td>—</td>
+            <td>Pertanyaan atau pesan dari user</td>
+          </tr>
+          <tr>
+            <td><code>temperature</code></td>
+            <td>float</td>
+            <td><code>0.7</code></td>
+            <td>0.0 – 2.0</td>
+            <td>Makin tinggi makin variatif; makin rendah makin deterministik</td>
+          </tr>
+          <tr>
+            <td><code>max_tokens</code></td>
+            <td>int</td>
+            <td><code>256</code></td>
+            <td>1 – 2048</td>
+            <td>Batas panjang jawaban; naikkan bila jawaban terpotong</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:0.5rem">Respons: <code>{"interaction_id": string (UUID v4), "response": string}</code></p>
+
+    <h3 class="sub-title" style="margin-top:2rem"><code>POST /feedback</code></h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>interaction_id</code></td>
+            <td>string</td>
+            <td>UUID yang dikembalikan dari <code>/chat</code></td>
+          </tr>
+          <tr>
+            <td><code>is_like</code></td>
+            <td>boolean</td>
+            <td><code>true</code> = like, <code>false</code> = dislike</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:0.5rem">Respons: <code>{"status": "success"}</code></p>
+
+    <div class="callout callout-warn" style="margin-top:1rem">
+      <strong>Perhatian:</strong> <code>"success"</code> dikembalikan meskipun
+      <code>interaction_id</code> tidak ditemukan di database. UPDATE yang tidak
+      mengubah baris mana pun tidak dianggap error oleh PostgreSQL.
+      Pastikan UUID disalin tepat dari respons <code>/chat</code>.
+    </div>
+
+    <h3 class="sub-title" style="margin-top:2rem"><code>GET /health</code></h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>app</code></td>
+            <td>string</td>
+            <td>Selalu <code>"ok"</code> jika FastAPI menjawab</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_alive</code></td>
+            <td>boolean</td>
+            <td>Proses llama-server masih berjalan (belum exit)</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_ready</code></td>
+            <td>boolean</td>
+            <td>Polling health saat startup berhasil — llama-server siap terima request</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 4 — ALUR KODE ══ -->
+  <section id="kode">
+    <h2 class="section-title">
+      <span class="section-num">4</span>Alur Kode
+    </h2>
+
+    <!-- 4.1 Skema tabel -->
+    <h3 class="sub-title">4.1 — Skema Tabel <code>interactions</code></h3>
+    <p>
+      Tabel ini dibuat otomatis saat startup via <code>init_db()</code> dengan retry mechanism
+      (5 percobaan, jeda 2 detik) untuk menangani kondisi Docker yang belum sepenuhnya siap.
+    </p>
+    <div class="code-wrap">
+      <span class="code-label">sql</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="kw">CREATE TABLE IF NOT EXISTS</span> interactions (
+    interaction_id  <span class="nb">TEXT</span> <span class="kw">PRIMARY KEY</span>,  <span class="cm">-- UUID v4 dari server, bukan auto-increment</span>
+    prompt          <span class="nb">TEXT</span>,               <span class="cm">-- pertanyaan user asli</span>
+    response        <span class="nb">TEXT</span>,               <span class="cm">-- jawaban LLM</span>
+    feedback        <span class="nb">BOOLEAN</span>,            <span class="cm">-- NULL=belum dinilai, TRUE=like, FALSE=dislike</span>
+    embedding       <span class="nb">vector</span>(<span class="nu">384</span>)         <span class="cm">-- vektor pertanyaan all-MiniLM-L6-v2</span>
+);</code></pre>
+    </div>
+
+    <div class="callout callout-info">
+      <strong>Mengapa <code>interaction_id</code> pakai TEXT (UUID) bukan SERIAL (integer)?</strong><br>
+      UUID v4 bisa dibuat di sisi server dengan <code>uuid.uuid4()</code> <em>tanpa</em> perlu
+      query ke database terlebih dahulu — ini membuat INSERT lebih efisien karena ID sudah diketahui
+      sebelum menyentuh DB. Selain itu, UUID tidak bisa ditebak urutannya sehingga lebih aman untuk
+      API publik (berbeda dengan SERIAL yang mudah dienumerasi: 1, 2, 3, ...).
+    </div>
+
+    <!-- 4.2 Alur /chat -->
+    <h3 class="sub-title" style="margin-top:2.5rem">4.2 — Alur <code>/chat</code> per Request</h3>
+    <p>
+      P4 tidak melakukan cache lookup. Setiap request langsung diteruskan ke llama-server,
+      hasilnya disimpan ke DB bersama embedding-nya.
+    </p>
+    <div class="code-wrap">
+      <span class="code-label">python</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># Langkah 1 — Guard: pastikan llama-server sudah siap</span>
+<span class="kw">if not</span> state.get(<span class="st">"ready"</span>):
+    <span class="kw">raise</span> HTTPException(<span class="nu">503</span>, <span class="st">"Model backend belum siap..."</span>)
+
+<span class="cm"># Langkah 2 — Kirim ke llama-server (TANPA RAG, langsung ke LLM)</span>
+payload = {
+    <span class="st">"messages"</span>: [{<span class="st">"role"</span>: <span class="st">"user"</span>, <span class="st">"content"</span>: request.message}],
+    <span class="cm"># Tidak ada system prompt, tidak ada context dokumen</span>
+    <span class="st">"temperature"</span>: request.temperature,
+    <span class="st">"max_tokens"</span>: request.max_tokens,
+}
+resp = <span class="kw">await</span> client.post(<span class="nb">f</span><span class="st">"{LLAMA_BASE_URL}/v1/chat/completions"</span>, json=payload)
+response_text = resp.json()[<span class="st">"choices"</span>][<span class="nu">0</span>][<span class="st">"message"</span>][<span class="st">"content"</span>]
+
+<span class="cm"># Langkah 3 — Generate UUID untuk interaction ini</span>
+interaction_id = <span class="nb">str</span>(uuid.uuid4())
+<span class="cm"># Contoh: "7c1e9c0b-4f2a-4b3d-8c1e-9c0b4f2a4b3d"</span>
+<span class="cm"># UUID v4: random, tidak bisa ditebak, unik secara global</span>
+
+<span class="cm"># Langkah 4 — Embed pertanyaan (untuk analisis masa depan)</span>
+embedding = embed_model.encode(request.message)
+<span class="cm"># → array float32[384] dari model all-MiniLM-L6-v2</span>
+<span class="cm"># Di P4 embedding DISIMPAN tapi TIDAK DIPAKAI untuk retrieval</span>
+<span class="cm"># (berbeda dengan P3 yang memakai embedding untuk mencari cache)</span>
+
+<span class="cm"># Langkah 5 — Simpan ke PostgreSQL (DB opsional, chat tetap jalan jika DB mati)</span>
+conn = get_db_connection()
+<span class="kw">if</span> conn:
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        cur.execute(
+            <span class="st">"INSERT INTO interactions "</span>
+            <span class="st">"(interaction_id, prompt, response, embedding) "</span>
+            <span class="st">"VALUES (%s, %s, %s, %s)"</span>,
+            (interaction_id, request.message, response_text, embedding)
+        )
+    conn.commit()
+    conn.close()
+<span class="cm"># Kolom feedback otomatis NULL karena tidak di-INSERT → belum dinilai</span>
+
+<span class="cm"># Langkah 6 — Kembalikan ke client</span>
+<span class="kw">return</span> {<span class="st">"interaction_id"</span>: interaction_id, <span class="st">"response"</span>: response_text}
+<span class="cm"># Client harus simpan interaction_id untuk dipakai di /feedback</span></code></pre>
+    </div>
+
+    <!-- 4.3 Alur /feedback -->
+    <h3 class="sub-title" style="margin-top:2.5rem">4.3 — Alur <code>/feedback</code></h3>
+    <p>
+      Berbeda dengan <code>/chat</code> yang tetap berjalan meski DB mati, endpoint
+      <code>/feedback</code> <strong>wajib</strong> terhubung ke database — tanpa DB,
+      feedback tidak bisa disimpan dan 500 dikembalikan.
+    </p>
+    <div class="code-wrap">
+      <span class="code-label">python</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># Request body: {interaction_id: "uuid...", is_like: true/false}</span>
+
+<span class="cm"># Koneksi ke DB WAJIB — tidak seperti /chat yang opsional</span>
+conn = get_db_connection()
+<span class="kw">if not</span> conn:
+    <span class="kw">raise</span> HTTPException(<span class="nu">500</span>, <span class="st">"Database tidak tersedia."</span>)
+
+<span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+    cur.execute(
+        <span class="st">"UPDATE interactions SET feedback = %s WHERE interaction_id = %s"</span>,
+        (request.is_like, request.interaction_id)
+        <span class="cm"># is_like = True  → feedback = TRUE  (like)</span>
+        <span class="cm"># is_like = False → feedback = FALSE (dislike)</span>
+    )
+conn.commit()
+conn.close()
+
+<span class="kw">return</span> {<span class="st">"status"</span>: <span class="st">"success"</span>}
+<span class="cm"># ⚠️ WARNING: "success" dikembalikan bahkan jika interaction_id tidak ditemukan!</span>
+<span class="cm"># UPDATE yang tidak mengubah baris mana pun tidak dianggap error di PostgreSQL.</span>
+<span class="cm"># Untuk mendapatkan 404, tambahkan: if cur.rowcount == 0: raise HTTPException(404)</span></code></pre>
+    </div>
+
+    <!-- 4.4 Perbandingan P3 vs P4 -->
+    <h3 class="sub-title" style="margin-top:2.5rem">4.4 — Perbandingan P3 vs P4</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Aspek</th>
+            <th>P3 — Semantic Cache</th>
+            <th>P4 — Feedback Loop</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Embedding dipakai untuk</td>
+            <td>Pencarian cache (cosine similarity)</td>
+            <td>Disimpan saja, untuk analisis masa depan</td>
+          </tr>
+          <tr>
+            <td>Selalu ke LLM?</td>
+            <td>Tidak — bisa dijawab dari cache</td>
+            <td><strong style="color:var(--orange)">Selalu</strong> — tidak ada cache lookup</td>
+          </tr>
+          <tr>
+            <td>Endpoint tambahan</td>
+            <td>—</td>
+            <td><code>/feedback</code></td>
+          </tr>
+          <tr>
+            <td>Tabel DB</td>
+            <td><code>semantic_cache</code></td>
+            <td><code>interactions</code></td>
+          </tr>
+          <tr>
+            <td>Respons <code>/chat</code></td>
+            <td><code>{response, cached, similarity}</code></td>
+            <td><code>{interaction_id, response}</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 5 — ANALISIS ══ -->
+  <section id="analisis">
+    <h2 class="section-title">
+      <span class="section-num">5</span>Analisis Data Feedback
+    </h2>
+
+    <p>
+      Setelah mengumpulkan beberapa interaksi, jalankan query berikut di pgweb
+      (<a href="http://localhost:8081" style="color:var(--blue)">localhost:8081</a>)
+      untuk melihat statistik penilaian:
+    </p>
+
+    <div class="code-wrap">
+      <span class="code-label">sql</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="kw">SELECT</span>
+    <span class="fn">COUNT</span>(*) <span class="kw">FILTER</span> (<span class="kw">WHERE</span> feedback = <span class="kw">true</span>)   <span class="kw">AS</span> likes,
+    <span class="fn">COUNT</span>(*) <span class="kw">FILTER</span> (<span class="kw">WHERE</span> feedback = <span class="kw">false</span>)  <span class="kw">AS</span> dislikes,
+    <span class="fn">COUNT</span>(*) <span class="kw">FILTER</span> (<span class="kw">WHERE</span> feedback <span class="kw">IS NULL</span>)  <span class="kw">AS</span> belum_dinilai
+<span class="kw">FROM</span> interactions;</code></pre>
+    </div>
+
+    <p>
+      Query ini mengembalikan tiga kolom: jumlah interaksi yang disukai, tidak disukai,
+      dan yang belum mendapat penilaian. Metrik serupa tersedia secara otomatis
+      melalui endpoint <code>/metrics/offline</code> di P7.
+    </p>
+  </section>
+
+  <!-- ══ SECTION 6 — TROUBLESHOOTING ══ -->
+  <section id="troubleshooting">
+    <h2 class="section-title">
+      <span class="section-num">6</span>Troubleshooting
+    </h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>/feedback</code> 500 "Database tidak tersedia"</td>
+            <td>Container PostgreSQL mati atau belum siap</td>
+            <td>Jalankan <code>docker compose up -d</code>, tunggu status <em>healthy</em></td>
+          </tr>
+          <tr>
+            <td>Like tidak tersimpan, kolom tetap NULL</td>
+            <td><code>interaction_id</code> salah ketik atau berbeda</td>
+            <td>Salin ulang UUID persis dari respons <code>/chat</code></td>
+          </tr>
+          <tr>
+            <td>Tabel <code>interactions</code> kosong padahal <code>/chat</code> sukses</td>
+            <td>Insert gagal diam-diam karena DB sempat putus</td>
+            <td>Periksa log <code>[P4] DB connection error</code> di terminal uvicorn</td>
+          </tr>
+          <tr>
+            <td><code>/chat</code> mengembalikan 503</td>
+            <td>llama-server belum siap atau sudah mati</td>
+            <td>Periksa <code>curl /health</code> dan baca <code>backend/llama_server_p4.log</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ BOTTOM NAVIGATION ══ -->
+  <nav class="bottom-nav">
+    <a href="P3-semantic-cache-pgvector.html">
+      <span>←</span> P3-semantic-cache-pgvector.html
+    </a>
+    <a href="P5-rag-duckdb.html">
+      P5-rag-duckdb.html <span>→</span>
+    </a>
+  </nav>
+
+</main>
+
+<!-- ══════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════ -->
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-label">Dokumentasi Modul</div>
+    <div class="footer-links">
+      <a href="00-setup.html">00 — Setup</a>
+      <a href="P1-basic-llm.html">P1 — Basic LLM</a>
+      <a href="P2-saka-nlp-optimization.html">P2 — Saka NLP</a>
+      <a href="P3-semantic-cache-pgvector.html">P3 — Semantic Cache</a>
+      <a href="P4-feedback-loop-pgvector.html">P4 — Feedback Loop</a>
+      <a href="P5-rag-duckdb.html">P5 — RAG DuckDB</a>
+      <a href="P6-rag-pgvector.html">P6 — RAG pgvector</a>
+      <a href="P7-redis-metrics-pgvector.html">P7 — Redis Metrics</a>
+    </div>
+    <div class="footer-copy">End-to-End LLM Serving — dokumentasi teknis proyek.</div>
+  </div>
+</footer>
+
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    const text = pre.innerText;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    }).catch(() => {
+      // fallback for older browsers
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>

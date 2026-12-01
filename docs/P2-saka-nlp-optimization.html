@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P2 — Dedicated Saka-NLP Optimization | End-to-End LLM Serving</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c0c10;
+      --bg-card: #13131a;
+      --bg-hover: #18181f;
+      --border: #252530;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --muted2: #94a3b8;
+      --indigo: #6366f1;
+      --purple: #a855f7;
+      --green: #22c55e;
+      --blue: #3b82f6;
+      --orange: #f97316;
+      --red: #ef4444;
+      --yellow: #eab308;
+      --cyan: #06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    /* ── Navbar ── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(12, 12, 16, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 1.5rem;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+    .nav-brand {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--indigo);
+      text-decoration: none;
+      white-space: nowrap;
+      margin-right: auto;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--bg-hover); }
+    .nav-sep { color: var(--border); padding: 0 0.1rem; font-size: 0.75rem; }
+
+    /* ── Layout ── */
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+
+    /* ── Page Header ── */
+    .page-header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 2rem;
+      margin-bottom: 3rem;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .badge-indigo  { background: rgba(99,102,241,0.15);  color: var(--indigo);  border: 1px solid rgba(99,102,241,0.3); }
+    .badge-purple  { background: rgba(168,85,247,0.15);  color: var(--purple);  border: 1px solid rgba(168,85,247,0.3); }
+    .badge-green   { background: rgba(34,197,94,0.12);   color: var(--green);   border: 1px solid rgba(34,197,94,0.3); }
+    .badge-muted   { background: rgba(100,116,139,0.15); color: var(--muted2);  border: 1px solid var(--border); }
+    .badge-orange  { background: rgba(249,115,22,0.12);  color: var(--orange);  border: 1px solid rgba(249,115,22,0.3); }
+
+    .page-title {
+      font-size: 2rem;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 0.75rem;
+      background: linear-gradient(135deg, var(--text) 0%, var(--purple) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .page-desc {
+      color: var(--muted2);
+      font-size: 0.95rem;
+      max-width: 680px;
+      line-height: 1.65;
+    }
+    .page-desc strong { color: var(--text); }
+
+    /* ── Sections ── */
+    section { margin-bottom: 3.5rem; }
+
+    .section-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(168,85,247,0.15);
+      color: var(--purple);
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      flex-shrink: 0;
+    }
+
+    .sub-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--muted2);
+      margin-bottom: 0.85rem;
+      margin-top: 1.75rem;
+    }
+    .sub-title:first-of-type { margin-top: 0; }
+
+    /* ── Prose ── */
+    p { color: var(--muted2); margin-bottom: 0.75rem; }
+    p strong { color: var(--text); }
+
+    /* ── Code blocks ── */
+    .code-wrap {
+      position: relative;
+      margin: 1rem 0;
+    }
+    .code-label {
+      position: absolute;
+      top: 0.6rem;
+      left: 1rem;
+      font-size: 0.7rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.6rem;
+      background: var(--bg-hover);
+      border: 1px solid var(--border);
+      color: var(--muted2);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 0.25rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+      z-index: 2;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--indigo); background: rgba(99,102,241,0.1); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); }
+
+    pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2.75rem 1.25rem 1.25rem;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      line-height: 1.65;
+    }
+    pre code { background: none; color: var(--text); }
+
+    /* Plain codeblock (no label) */
+    .code-wrap.no-label pre { padding-top: 2.25rem; }
+
+    /* ── Inline code ── */
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82em;
+      background: rgba(168,85,247,0.1);
+      color: var(--purple);
+      padding: 0.1em 0.4em;
+      border-radius: 4px;
+    }
+
+    /* ── Syntax highlight helpers ── */
+    .kw  { color: var(--purple); }
+    .fn  { color: var(--blue); }
+    .st  { color: var(--green); }
+    .cm  { color: var(--muted); font-style: italic; }
+    .nb  { color: var(--cyan); }
+    .nu  { color: var(--orange); }
+
+    /* ── Tables ── */
+    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    thead th {
+      background: var(--bg-hover);
+      color: var(--muted2);
+      font-weight: 600;
+      text-align: left;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background 0.12s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-hover); }
+    tbody td { padding: 0.7rem 1rem; color: var(--muted2); vertical-align: top; }
+    tbody td:first-child { color: var(--text); font-weight: 500; }
+    td code { font-size: 0.8em; }
+
+    /* status pills inside table */
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .pill-red    { background: rgba(239,68,68,0.15);  color: var(--red); }
+    .pill-orange { background: rgba(249,115,22,0.12); color: var(--orange); }
+    .pill-green  { background: rgba(34,197,94,0.12);  color: var(--green); }
+    .pill-blue   { background: rgba(59,130,246,0.12); color: var(--blue); }
+    .pill-purple { background: rgba(168,85,247,0.12); color: var(--purple); }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 0.75rem;
+    }
+    .card-row {
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+    }
+    .card-num {
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(168,85,247,0.15);
+      color: var(--purple);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 0.1rem;
+    }
+    .card-body { flex: 1; }
+    .card-body strong { color: var(--text); display: block; margin-bottom: 0.3rem; }
+    .card-body p { margin: 0; font-size: 0.875rem; }
+
+    /* ── Steps ── */
+    .step {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      align-items: flex-start;
+    }
+    .step-num {
+      flex-shrink: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--purple), var(--indigo));
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 0.15rem;
+    }
+    .step-content { flex: 1; }
+    .step-title { font-weight: 600; color: var(--text); margin-bottom: 0.4rem; }
+    .step-desc { color: var(--muted2); font-size: 0.875rem; margin-bottom: 0.4rem; }
+
+    /* ── Callout ── */
+    .callout {
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+      border-left: 3px solid;
+      margin: 1rem 0;
+      font-size: 0.875rem;
+    }
+    .callout-info  { background: rgba(59,130,246,0.08);  border-color: var(--blue);   color: var(--muted2); }
+    .callout-warn  { background: rgba(234,179,8,0.08);   border-color: var(--yellow); color: var(--muted2); }
+    .callout-green { background: rgba(34,197,94,0.08);   border-color: var(--green);  color: var(--muted2); }
+    .callout-purple { background: rgba(168,85,247,0.08); border-color: var(--purple); color: var(--muted2); }
+    .callout strong { color: var(--text); }
+
+    /* ── Diagram ── */
+    .diagram-wrap pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.5rem;
+      color: var(--cyan);
+      font-size: 0.85rem;
+      line-height: 1.8;
+    }
+
+    /* ── Bottom nav ── */
+    .bottom-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 3rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .bottom-nav a {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      padding: 0.6rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+    .bottom-nav a:hover {
+      color: var(--text);
+      border-color: var(--purple);
+      background: rgba(168,85,247,0.08);
+    }
+    .bottom-nav span { font-size: 1rem; }
+
+    /* ── Footer ── */
+    .footer {
+      background: var(--bg-card);
+      border-top: 1px solid var(--border);
+      padding: 2rem 1.5rem;
+      margin-top: 2rem;
+    }
+    .footer-inner {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .footer-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+      font-weight: 600;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .footer-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.8rem;
+      padding: 0.3rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .footer-links a:hover { color: var(--indigo); border-color: var(--indigo); }
+    .footer-copy {
+      margin-top: 1.25rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     NAVBAR
+══════════════════════════════════════════════ -->
+<nav class="navbar">
+  <a class="nav-brand" href="../index.html">⬡ LLM Serving</a>
+  <div class="nav-links">
+    <a href="../index.html">← Home</a>
+    <span class="nav-sep">|</span>
+    <a href="../frontend/index.html">Dashboard</a>
+    <span class="nav-sep">|</span>
+    <a href="#tujuan">Tujuan</a>
+    <a href="#langkah">Langkah</a>
+    <a href="#endpoint">Endpoint</a>
+    <a href="#kode">Kode</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════
+     MAIN
+══════════════════════════════════════════════ -->
+<main class="container">
+
+  <!-- PAGE HEADER -->
+  <header class="page-header">
+    <div class="header-badges">
+      <span class="badge badge-purple">P2</span>
+      <span class="badge badge-muted">:8002</span>
+      <span class="badge badge-green">✓ Tanpa Docker</span>
+    </div>
+    <h1 class="page-title">Dedicated Saka-NLP Optimization</h1>
+    <p class="page-desc">
+      Varian P1 yang difokuskan pada <strong>normalisasi bahasa Indonesia</strong> dengan
+      saka-nlp dan <strong>gaya jawaban formal</strong> yang di-hardcode. System prompt tidak
+      bisa diubah client — cocok untuk layanan publik yang harus konsisten dalam register
+      bahasa. Berjalan di port <strong>:8002</strong> dengan llama-server di <strong>:8082</strong>.
+    </p>
+  </header>
+
+  <!-- ══ SECTION 1 — TUJUAN ══ -->
+  <section id="tujuan">
+    <h2 class="section-title">
+      <span class="section-num">1</span>Tujuan
+    </h2>
+    <p>
+      P2 menerima pesan dari client, menormalkan teks bahasa Indonesia non-baku dengan
+      <strong>saka-nlp</strong> (singkatan, typo umum, kata gaul), lalu meneruskan ke
+      <strong>llama-server</strong> yang berjalan lokal di port 8082 dengan system prompt
+      formal yang tidak bisa diubah dari luar. Respons mengembalikan
+      <code>original</code>, <code>normalized</code>, dan <code>response</code>.
+    </p>
+
+    <div class="callout callout-info">
+      <strong>Prasyarat:</strong> venv aktif, dependensi terpasang, model <code>.gguf</code>
+      ada di <code>models/</code>, dan <code>llama-server.exe</code> ada di
+      <code>backend/bin/</code>. Lihat <a href="00-setup.html" style="color:var(--blue)">00-setup.html</a>.
+      Pastikan hanya satu modul yang berjalan pada satu waktu.
+    </div>
+
+    <h3 class="sub-title">Perbandingan P1 vs P2</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Aspek</th>
+            <th>P1</th>
+            <th>P2</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>system_prompt</code> dari client</td>
+            <td>Ya — bisa di-override</td>
+            <td><strong>Tidak</strong> — tetap, formal dan santun</td>
+          </tr>
+          <tr>
+            <td><code>temperature</code> default</td>
+            <td><code>0.7</code></td>
+            <td><code>0.5</code> — jawaban lebih konsisten</td>
+          </tr>
+          <tr>
+            <td>Nama field respons</td>
+            <td><code>original_input</code>, <code>normalized_input</code></td>
+            <td><code>original</code>, <code>normalized</code></td>
+          </tr>
+          <tr>
+            <td>Port llama-server</td>
+            <td><code>8081</code></td>
+            <td><code>8082</code></td>
+          </tr>
+          <tr>
+            <td>Port FastAPI</td>
+            <td><code>8001</code></td>
+            <td><code>8002</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="sub-title">Diagram Alur</h3>
+    <div class="diagram-wrap">
+      <pre><code>client ──POST /chat──► FastAPI (P2 :8002)
+                         ├─ saka.normalize(message)
+                         ├─ system: "Jawablah dalam Bahasa Indonesia yang formal dan santun."
+                         └─ POST http://127.0.0.1:8082/v1/chat/completions
+                                       │
+                         ◄──── {original, normalized, response} ┘</code></pre>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 2 — LANGKAH ══ -->
+  <section id="langkah">
+    <h2 class="section-title">
+      <span class="section-num">2</span>Langkah Menjalankan
+    </h2>
+
+    <!-- Langkah 1 -->
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <div class="step-title">Pastikan setup umum selesai</div>
+        <div class="step-desc">
+          venv aktif, dependensi terpasang, model ada di <code>models/</code>.
+          Lihat <a href="00-setup.html" style="color:var(--blue)">00-setup.html</a>.
+          Hentikan modul lain yang mungkin masih berjalan.
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 2 -->
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <div class="step-title">Jalankan server P2</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>cd backend
+venv\Scripts\activate
+uvicorn p2_saka_id_optimization:app --port 8002</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 3 -->
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <div class="step-title">Tunggu log <code>[P2] llama-server siap.</code></div>
+        <div class="step-desc">
+          Proses startup mem-polling <code>GET /health</code> llama-server di port 8082 setiap
+          1 detik hingga 60 detik. Log ditulis ke <code>backend/llama_server_p2.log</code>.
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 4 -->
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-content">
+        <div class="step-title">Cek kesehatan</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl http://127.0.0.1:8002/health</code></pre>
+        </div>
+        <div class="step-desc">Respons yang diharapkan:</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>{
+  "app": "ok",
+  "llama_server_alive": true,
+  "llama_server_ready": true
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 5 -->
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-content">
+        <div class="step-title">Kirim pesan dengan ejaan tidak baku</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8002/chat \
+  -H "Content-Type: application/json" \
+  -d "{\"message\":\"gmn cara biar tidur nyenyak?\",\"max_tokens\":150}"</code></pre>
+        </div>
+        <div class="step-desc">Struktur respons:</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>{
+  "original": "gmn cara biar tidur nyenyak?",
+  "normalized": "bagaimana cara agar tidur nyenyak?",
+  "response": "Untuk mendapatkan tidur yang nyenyak, Anda dapat..."
+}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 6 -->
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-content">
+        <div class="step-title">Bandingkan P1 vs P2 untuk pertanyaan yang sama</div>
+        <div class="step-desc">
+          Jalankan P1 (port 8001) dengan pertanyaan yang sama dan amati perbedaan gaya jawaban.
+          P2 selalu menjawab lebih formal karena system prompt di-hardcode — sementara P1
+          membiarkan client mengatur <code>system_prompt</code>. Ingat: hanya satu modul yang
+          boleh berjalan sekaligus.
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 7 -->
+    <div class="step">
+      <div class="step-num">7</div>
+      <div class="step-content">
+        <div class="step-title">Eksplorasi parameter <code>temperature</code> dan <code>max_tokens</code></div>
+        <div class="step-desc">Kurangi temperature untuk jawaban lebih deterministik, atau naikkan untuk variasi lebih:</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8002/chat \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"message\": \"apa manfaat olahraga pagi?\",
+    \"temperature\": 0.3,
+    \"max_tokens\": 200
+  }"</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 3 — ENDPOINT ══ -->
+  <section id="endpoint">
+    <h2 class="section-title">
+      <span class="section-num">3</span>Endpoint
+    </h2>
+
+    <h3 class="sub-title"><code>POST /chat</code></h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Default</th>
+            <th>Batas</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>message</code></td>
+            <td>string</td>
+            <td><span class="pill pill-red">wajib</span></td>
+            <td>—</td>
+            <td>Pesan dari user; boleh ejaan non-baku, akan dinormalisasi saka-nlp</td>
+          </tr>
+          <tr>
+            <td><code>temperature</code></td>
+            <td>float</td>
+            <td><code>0.5</code></td>
+            <td>0.0 – 2.0</td>
+            <td>Makin rendah makin deterministik; default 0.5 lebih rendah dari P1 (0.7)</td>
+          </tr>
+          <tr>
+            <td><code>max_tokens</code></td>
+            <td>int</td>
+            <td><code>256</code></td>
+            <td>1 – 2048</td>
+            <td>Batas panjang jawaban; naikkan bila jawaban terpotong</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout callout-purple">
+      <strong>Catatan:</strong> P2 tidak menerima field <code>system_prompt</code>.
+      System prompt di-hardcode menjadi
+      <code>"Jawablah dalam Bahasa Indonesia yang formal dan santun."</code> —
+      tidak bisa diubah dari luar. Ini yang membedakan P2 dari P1.
+    </div>
+
+    <h3 class="sub-title" style="margin-top:2rem"><code>GET /health</code></h3>
+    <p>Mengembalikan status tiga komponen, identik dengan P1:</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>app</code></td>
+            <td>string</td>
+            <td>Selalu <code>"ok"</code> jika FastAPI menjawab</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_alive</code></td>
+            <td>boolean</td>
+            <td>Proses llama-server masih berjalan (belum exit)</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_ready</code></td>
+            <td>boolean</td>
+            <td>Polling health saat startup berhasil — llama-server siap terima request</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 4 — ALUR KODE ══ -->
+  <section id="kode">
+    <h2 class="section-title">
+      <span class="section-num">4</span>Alur Kode
+    </h2>
+
+    <p>
+      Struktur P2 <strong>identik</strong> dengan P1 — lifespan, startup, polling, dan shutdown
+      bekerja dengan cara yang sama. Yang berbeda hanya di endpoint <code>/chat</code>.
+      Baca <a href="P1-basic-llm.html#kode" style="color:var(--blue)">P1-basic-llm.html §4</a>
+      untuk penjelasan mekanisme startup lengkap.
+    </p>
+
+    <!-- 4.1 Perbedaan Request Model -->
+    <h3 class="sub-title" style="margin-top:2rem">4.1 — Perbedaan Request Model</h3>
+    <p>
+      Perbedaan paling mendasar P2 dari P1 adalah dihapusnya <code>system_prompt</code>
+      dari request model. Ini memastikan tidak ada client yang bisa mengubah gaya jawaban.
+    </p>
+    <div class="code-wrap">
+      <span class="code-label">python</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># P1 — user bisa atur system_prompt:</span>
+<span class="kw">class</span> <span class="fn">ChatRequest</span>(BaseModel):
+    message: str
+    system_prompt: str = <span class="st">"You are a helpful assistant."</span>  <span class="cm"># ← bisa di-override</span>
+    temperature: float = Field(<span class="nu">0.7</span>, ge=<span class="nu">0.0</span>, le=<span class="nu">2.0</span>)
+    max_tokens: int   = Field(<span class="nu">256</span>, ge=<span class="nu">1</span>, le=<span class="nu">2048</span>)
+
+<span class="cm"># P2 — system_prompt dihapus dari model:</span>
+<span class="kw">class</span> <span class="fn">IDChatRequest</span>(BaseModel):
+    message: str
+    temperature: float = Field(<span class="nu">0.5</span>, ge=<span class="nu">0.0</span>, le=<span class="nu">2.0</span>)  <span class="cm"># ← default lebih rendah</span>
+    max_tokens: int   = Field(<span class="nu">256</span>, ge=<span class="nu">1</span>, le=<span class="nu">2048</span>)
+    <span class="cm"># Tidak ada system_prompt — tidak bisa diubah dari luar</span></code></pre>
+    </div>
+
+    <!-- 4.2 Alur /chat -->
+    <h3 class="sub-title" style="margin-top:2.5rem">4.2 — Alur <code>/chat</code> per Request</h3>
+    <div class="code-wrap">
+      <span class="code-label">python</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># Langkah 1 — Guard: pastikan llama-server sudah siap</span>
+<span class="kw">if not</span> state.get(<span class="st">"ready"</span>):
+    <span class="kw">raise</span> HTTPException(<span class="nu">503</span>, detail=<span class="st">"llama-server belum siap"</span>)
+
+<span class="cm"># Langkah 2 — Normalisasi bahasa Indonesia dengan saka-nlp</span>
+normalized = saka.normalize(request.message)
+<span class="cm"># Contoh transformasi:</span>
+<span class="cm">#   "gmn cara biar tidur nyenyak?"  → "bagaimana cara agar tidur nyenyak?"</span>
+<span class="cm">#   "gpp kok"                       → "tidak apa-apa kok"</span>
+<span class="cm">#   "mau tanya dong"                → "mau bertanya dong"</span>
+
+<span class="cm"># Langkah 3 — Buat payload dengan system prompt TETAP (di-hardcode)</span>
+payload = {
+    <span class="st">"messages"</span>: [
+        {
+            <span class="st">"role"</span>: <span class="st">"system"</span>,
+            <span class="cm"># Di P1: "{system_prompt}. Jawablah dalam Bahasa Indonesia yang baik."</span>
+            <span class="cm"># Di P2: di-hardcode, tidak bisa diubah dari luar</span>
+            <span class="st">"content"</span>: <span class="st">"Jawablah dalam Bahasa Indonesia yang formal dan santun."</span>
+        },
+        {
+            <span class="st">"role"</span>: <span class="st">"user"</span>,
+            <span class="st">"content"</span>: normalized,   <span class="cm"># teks yang sudah dinormalisasi</span>
+        },
+    ],
+    <span class="st">"temperature"</span>: request.temperature,  <span class="cm"># default 0.5 (lebih deterministik dari P1=0.7)</span>
+    <span class="st">"max_tokens"</span>: request.max_tokens,
+}
+
+<span class="cm"># Langkah 4 — Kirim ke llama-server di port 8082 (bukan 8081 seperti P1)</span>
+resp = <span class="kw">await</span> client.post(
+    <span class="nb">f</span><span class="st">"http://127.0.0.1:{LLAMA_PORT}/v1/chat/completions"</span>,
+    json=payload
+)
+
+<span class="cm"># Langkah 5 — Parse JSON respons</span>
+result = resp.json()
+<span class="cm"># Format: {"choices": [{"message": {"content": "Jawaban LLM"}}]}</span>
+
+<span class="cm"># Langkah 6 — Kembalikan ke client (nama field lebih pendek dari P1)</span>
+<span class="kw">return</span> {
+    <span class="st">"original"</span>: request.message,  <span class="cm"># P1 pakai "original_input"</span>
+    <span class="st">"normalized"</span>: normalized,      <span class="cm"># P1 pakai "normalized_input"</span>
+    <span class="st">"response"</span>: result[<span class="st">"choices"</span>][<span class="nu">0</span>][<span class="st">"message"</span>][<span class="st">"content"</span>],
+}</code></pre>
+    </div>
+
+    <!-- 4.3 Tabel temperature -->
+    <h3 class="sub-title" style="margin-top:2.5rem">4.3 — Panduan Temperature</h3>
+    <p>
+      P2 memilih default <code>0.5</code> karena targetnya adalah jawaban formal yang konsisten,
+      bukan respons yang variatif.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Temperature</th>
+            <th>Karakter Jawaban</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>0.0 – 0.3</code></td>
+            <td>Sangat deterministik — hampir selalu sama untuk input yang sama, minim variasi</td>
+          </tr>
+          <tr>
+            <td><code>0.5</code> <span class="pill pill-purple">P2 default</span></td>
+            <td>Konsisten tapi tidak kaku — cocok untuk jawaban formal dan layanan publik</td>
+          </tr>
+          <tr>
+            <td><code>0.7</code> <span class="pill pill-blue">P1 default</span></td>
+            <td>Lebih variatif — cocok untuk percakapan umum dan eksplorasi</td>
+          </tr>
+          <tr>
+            <td><code>1.0+</code></td>
+            <td>Kreatif dan random — bisa tidak konsisten, cocok untuk brainstorming</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 5 — TROUBLESHOOTING ══ -->
+  <section id="troubleshooting">
+    <h2 class="section-title">
+      <span class="section-num">5</span>Troubleshooting
+    </h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Jawaban tidak terasa formal</td>
+            <td>System prompt di-hardcode di kode, bukan dari request</td>
+            <td>Edit string di <code>payload["messages"][0]["content"]</code> di <code>p2_saka_id_optimization.py</code></td>
+          </tr>
+          <tr>
+            <td><code>normalized</code> sama dengan <code>original</code></td>
+            <td>Teks input sudah baku — tidak ada yang perlu dinormalisasi</td>
+            <td>Normal, bukan error. saka-nlp tidak mengubah teks yang sudah baku</td>
+          </tr>
+          <tr>
+            <td><code>/chat</code> mengembalikan 503</td>
+            <td>llama-server di port 8082 belum siap atau sudah mati</td>
+            <td>Jalankan <code>curl /health</code>, lalu baca <code>backend/llama_server_p2.log</code></td>
+          </tr>
+          <tr>
+            <td>Port 8082 bentrok</td>
+            <td>Modul lain (P1 atau lainnya) memakai port yang sama</td>
+            <td>Hentikan modul lain terlebih dahulu. Lihat <a href="00-setup.html" style="color:var(--blue)">00-setup.html</a> bagian 5</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ BOTTOM NAVIGATION ══ -->
+  <nav class="bottom-nav">
+    <a href="P1-basic-llm.html">
+      <span>←</span> P1-basic-llm.html
+    </a>
+    <a href="P3-semantic-cache-pgvector.html">
+      P3-semantic-cache-pgvector.html <span>→</span>
+    </a>
+  </nav>
+
+</main>
+
+<!-- ══════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════ -->
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-label">Dokumentasi Modul</div>
+    <div class="footer-links">
+      <a href="00-setup.html">00 — Setup</a>
+      <a href="P1-basic-llm.html">P1 — Basic LLM</a>
+      <a href="P2-saka-nlp-optimization.html">P2 — Saka NLP</a>
+      <a href="P3-semantic-cache-pgvector.html">P3 — Semantic Cache</a>
+      <a href="P4-feedback-loop-pgvector.html">P4 — Feedback Loop</a>
+      <a href="P5-rag-duckdb.html">P5 — RAG DuckDB</a>
+      <a href="P6-rag-pgvector.html">P6 — RAG pgvector</a>
+      <a href="P7-redis-metrics-pgvector.html">P7 — Redis Metrics</a>
+    </div>
+    <div class="footer-copy">End-to-End LLM Serving — dokumentasi teknis proyek.</div>
+  </div>
+</footer>
+
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    const text = pre.innerText;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    }).catch(() => {
+      // fallback for older browsers
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>

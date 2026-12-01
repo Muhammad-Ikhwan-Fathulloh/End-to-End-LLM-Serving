@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P3 — Semantic Cache dengan pgvector | End-to-End LLM Serving</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c0c10;
+      --bg-card: #13131a;
+      --bg-hover: #18181f;
+      --border: #252530;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --muted2: #94a3b8;
+      --indigo: #6366f1;
+      --purple: #a855f7;
+      --green: #22c55e;
+      --blue: #3b82f6;
+      --orange: #f97316;
+      --red: #ef4444;
+      --yellow: #eab308;
+      --cyan: #06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    /* ── Navbar ── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(12, 12, 16, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 1.5rem;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+    .nav-brand {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--cyan);
+      text-decoration: none;
+      white-space: nowrap;
+      margin-right: auto;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--bg-hover); }
+    .nav-sep { color: var(--border); padding: 0 0.1rem; font-size: 0.75rem; }
+
+    /* ── Layout ── */
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 2.5rem 1.5rem 4rem;
+    }
+
+    /* ── Page Header ── */
+    .page-header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 2rem;
+      margin-bottom: 3rem;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .badge-indigo  { background: rgba(99,102,241,0.15); color: var(--indigo); border: 1px solid rgba(99,102,241,0.3); }
+    .badge-green   { background: rgba(34,197,94,0.12);  color: var(--green);  border: 1px solid rgba(34,197,94,0.3); }
+    .badge-muted   { background: rgba(100,116,139,0.15); color: var(--muted2); border: 1px solid var(--border); }
+    .badge-orange  { background: rgba(249,115,22,0.12); color: var(--orange); border: 1px solid rgba(249,115,22,0.3); }
+    .badge-cyan    { background: rgba(6,182,212,0.15);  color: var(--cyan);   border: 1px solid rgba(6,182,212,0.3); }
+    .badge-yellow  { background: rgba(234,179,8,0.12);  color: var(--yellow); border: 1px solid rgba(234,179,8,0.3); }
+
+    .page-title {
+      font-size: 2rem;
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 0.75rem;
+      background: linear-gradient(135deg, var(--text) 0%, var(--cyan) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .page-desc {
+      color: var(--muted2);
+      font-size: 0.95rem;
+      max-width: 680px;
+      line-height: 1.65;
+    }
+    .page-desc strong { color: var(--text); }
+
+    /* ── Sections ── */
+    section { margin-bottom: 3.5rem; }
+
+    .section-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    .section-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: rgba(6,182,212,0.15);
+      color: var(--cyan);
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      flex-shrink: 0;
+    }
+
+    .sub-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--muted2);
+      margin-bottom: 0.85rem;
+      margin-top: 1.75rem;
+    }
+    .sub-title:first-of-type { margin-top: 0; }
+
+    /* ── Prose ── */
+    p { color: var(--muted2); margin-bottom: 0.75rem; }
+    p strong { color: var(--text); }
+
+    /* ── Code blocks ── */
+    .code-wrap {
+      position: relative;
+      margin: 1rem 0;
+    }
+    .code-label {
+      position: absolute;
+      top: 0.6rem;
+      left: 1rem;
+      font-size: 0.7rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.6rem;
+      background: var(--bg-hover);
+      border: 1px solid var(--border);
+      color: var(--muted2);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 0.25rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+      z-index: 2;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--cyan); background: rgba(6,182,212,0.1); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); }
+
+    pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2.75rem 1.25rem 1.25rem;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      line-height: 1.65;
+    }
+    pre code { background: none; color: var(--text); }
+
+    /* Plain codeblock (no label) */
+    .code-wrap.no-label pre { padding-top: 2.25rem; }
+
+    /* ── Inline code ── */
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82em;
+      background: rgba(6,182,212,0.1);
+      color: var(--cyan);
+      padding: 0.1em 0.4em;
+      border-radius: 4px;
+    }
+
+    /* ── Syntax highlight helpers ── */
+    .kw  { color: var(--purple); }
+    .fn  { color: var(--blue); }
+    .st  { color: var(--green); }
+    .cm  { color: var(--muted); font-style: italic; }
+    .nb  { color: var(--cyan); }
+    .nu  { color: var(--orange); }
+
+    /* ── Tables ── */
+    .table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    thead th {
+      background: var(--bg-hover);
+      color: var(--muted2);
+      font-weight: 600;
+      text-align: left;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background 0.12s; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-hover); }
+    tbody td { padding: 0.7rem 1rem; color: var(--muted2); vertical-align: top; }
+    tbody td:first-child { color: var(--text); font-weight: 500; }
+    td code { font-size: 0.8em; }
+
+    /* status pills inside table */
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .pill-red    { background: rgba(239,68,68,0.15);  color: var(--red); }
+    .pill-orange { background: rgba(249,115,22,0.12); color: var(--orange); }
+    .pill-green  { background: rgba(34,197,94,0.12);  color: var(--green); }
+    .pill-blue   { background: rgba(59,130,246,0.12); color: var(--blue); }
+    .pill-cyan   { background: rgba(6,182,212,0.12);  color: var(--cyan); }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 0.75rem;
+    }
+    .card-row {
+      display: flex;
+      gap: 1rem;
+      align-items: flex-start;
+    }
+    .card-num {
+      flex-shrink: 0;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(6,182,212,0.15);
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 0.1rem;
+    }
+    .card-body { flex: 1; }
+    .card-body strong { color: var(--text); display: block; margin-bottom: 0.3rem; }
+    .card-body p { margin: 0; font-size: 0.875rem; }
+
+    /* ── Steps ── */
+    .step {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+      align-items: flex-start;
+    }
+    .step-num {
+      flex-shrink: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      margin-top: 0.15rem;
+    }
+    .step-content { flex: 1; }
+    .step-title { font-weight: 600; color: var(--text); margin-bottom: 0.4rem; }
+    .step-desc { color: var(--muted2); font-size: 0.875rem; margin-bottom: 0.4rem; }
+
+    /* ── Callout ── */
+    .callout {
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+      border-left: 3px solid;
+      margin: 1rem 0;
+      font-size: 0.875rem;
+    }
+    .callout-info  { background: rgba(59,130,246,0.08); border-color: var(--blue); color: var(--muted2); }
+    .callout-warn  { background: rgba(234,179,8,0.08);  border-color: var(--yellow); color: var(--muted2); }
+    .callout-green { background: rgba(34,197,94,0.08);  border-color: var(--green); color: var(--muted2); }
+    .callout-cyan  { background: rgba(6,182,212,0.08);  border-color: var(--cyan); color: var(--muted2); }
+    .callout strong { color: var(--text); }
+
+    /* ── Concept grid ── */
+    .concept-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.85rem;
+      margin: 1rem 0;
+    }
+    .concept-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.1rem 1.25rem;
+      border-top: 2px solid var(--cyan);
+    }
+    .concept-card .concept-num {
+      font-size: 0.7rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--cyan);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 0.4rem;
+    }
+    .concept-card strong {
+      color: var(--text);
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 0.35rem;
+    }
+    .concept-card p {
+      color: var(--muted2);
+      font-size: 0.84rem;
+      margin: 0;
+    }
+
+    /* ── Example box ── */
+    .example-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem 1.4rem;
+      margin: 1rem 0;
+    }
+    .example-box .ex-label {
+      font-size: 0.7rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--cyan);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 0.75rem;
+    }
+    .example-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.875rem;
+      margin-bottom: 0.4rem;
+      flex-wrap: wrap;
+    }
+    .example-row .q {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text);
+      background: rgba(6,182,212,0.08);
+      border: 1px solid rgba(6,182,212,0.2);
+      padding: 0.2rem 0.6rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+    }
+    .example-row .arrow { color: var(--muted); }
+    .example-row .val { color: var(--orange); font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
+    .example-row .result-hit  { color: var(--green); font-weight: 600; font-size: 0.82rem; }
+    .example-row .result-miss { color: var(--red);   font-weight: 600; font-size: 0.82rem; }
+
+    /* ── Diagram ── */
+    .diagram-wrap pre {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.5rem;
+      color: var(--cyan);
+      font-size: 0.85rem;
+      line-height: 1.8;
+    }
+
+    /* ── Limit list ── */
+    .limit-list {
+      list-style: none;
+      padding: 0;
+      margin: 0.5rem 0;
+    }
+    .limit-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+      padding: 0.6rem 0;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted2);
+      font-size: 0.875rem;
+    }
+    .limit-list li:last-child { border-bottom: none; }
+    .limit-list li .li-icon {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: rgba(249,115,22,0.12);
+      color: var(--orange);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.65rem;
+      font-weight: 700;
+      margin-top: 0.1rem;
+    }
+
+    /* ── Bottom nav ── */
+    .bottom-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 3rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .bottom-nav a {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      padding: 0.6rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+    .bottom-nav a:hover {
+      color: var(--text);
+      border-color: var(--cyan);
+      background: rgba(6,182,212,0.08);
+    }
+    .bottom-nav span { font-size: 1rem; }
+
+    /* ── Footer ── */
+    .footer {
+      background: var(--bg-card);
+      border-top: 1px solid var(--border);
+      padding: 2rem 1.5rem;
+      margin-top: 2rem;
+    }
+    .footer-inner {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .footer-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+      font-weight: 600;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .footer-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.8rem;
+      padding: 0.3rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    .footer-links a:hover { color: var(--cyan); border-color: var(--cyan); }
+    .footer-copy {
+      margin-top: 1.25rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     NAVBAR
+══════════════════════════════════════════════ -->
+<nav class="navbar">
+  <a class="nav-brand" href="../index.html">⬡ LLM Serving</a>
+  <div class="nav-links">
+    <a href="../index.html">← Home</a>
+    <span class="nav-sep">|</span>
+    <a href="../frontend/index.html">Dashboard</a>
+    <span class="nav-sep">|</span>
+    <a href="#tujuan">Tujuan</a>
+    <a href="#konsep">Konsep</a>
+    <a href="#langkah">Langkah</a>
+    <a href="#endpoint">Endpoint</a>
+    <a href="#kode">Kode</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════
+     MAIN
+══════════════════════════════════════════════ -->
+<main class="container">
+
+  <!-- PAGE HEADER -->
+  <header class="page-header">
+    <div class="header-badges">
+      <span class="badge badge-cyan">P3</span>
+      <span class="badge badge-muted">:8003</span>
+      <span class="badge badge-yellow">⚠ Butuh Docker</span>
+    </div>
+    <h1 class="page-title">Semantic Cache dengan pgvector</h1>
+    <p class="page-desc">
+      Jawaban LLM itu mahal — butuh waktu dan komputasi. P3 menyimpan setiap pasangan
+      pertanyaan–jawaban di <strong>PostgreSQL + pgvector</strong> bersama embedding-nya.
+      Pertanyaan berikutnya yang <strong>maknanya mirip</strong> (bukan harus identik huruf demi huruf)
+      langsung dijawab dari cache tanpa memanggil LLM sama sekali.
+    </p>
+  </header>
+
+  <!-- ══ SECTION 1 — TUJUAN ══ -->
+  <section id="tujuan">
+    <h2 class="section-title">
+      <span class="section-num">1</span>Tujuan
+    </h2>
+    <p>
+      P3 mengimplementasikan <strong>semantic cache</strong>: alih-alih mencocokkan string secara
+      literal, P3 mengubah setiap pertanyaan menjadi vektor 384 dimensi (embedding), lalu mencari
+      pertanyaan yang pernah dijawab dengan jarak kosinus terkecil di pgvector.
+      Bila similarity-nya di atas <code>0.8</code>, jawaban dikembalikan dari cache.
+      Bila tidak, LLM dipanggil dan hasilnya disimpan ke cache untuk request berikutnya.
+    </p>
+
+    <div class="callout callout-cyan">
+      <strong>Prasyarat:</strong> Docker sudah berjalan (<code>docker compose up -d</code>),
+      <code>DB_CONFIG</code> sudah diisi di <code>backend/.env</code>, dan setup umum selesai.
+      Lihat <a href="00-setup.html" style="color:var(--blue)">00-setup.html</a>.
+    </div>
+
+    <h3 class="sub-title">Diagram Alur</h3>
+    <div class="diagram-wrap">
+      <pre><code>pertanyaan ──► embedding (384 dimensi, all-MiniLM-L6-v2)
+                │
+                ├─ pgvector: cari tetangga terdekat di semantic_cache
+                │       similarity > 0.8 ? ──────────────────► jawab dari cache (cached: true)
+                │
+                └─ tidak mirip / tabel kosong
+                        │
+                        ▼
+                   llama-server ──► jawaban baru
+                        │
+                        └──► INSERT ke semantic_cache ──► jawab (cached: false)</code></pre>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 2 — KONSEP ══ -->
+  <section id="konsep">
+    <h2 class="section-title">
+      <span class="section-num">2</span>Konsep
+    </h2>
+
+    <div class="concept-grid">
+      <div class="concept-card">
+        <div class="concept-num">Konsep 1</div>
+        <strong>Embedding: teks → vektor angka</strong>
+        <p>
+          Model <code>all-MiniLM-L6-v2</code> mengubah teks menjadi array
+          <strong>384 bilangan float</strong>. Makna teks yang mirip menghasilkan
+          vektor yang berdekatan di ruang 384 dimensi.
+        </p>
+      </div>
+      <div class="concept-card">
+        <div class="concept-num">Konsep 2</div>
+        <strong>Cosine distance dengan operator &lt;=&gt;</strong>
+        <p>
+          Operator <code>&lt;=&gt;</code> di pgvector menghitung <em>jarak</em> kosinus.
+          Rentangnya: <strong>0 = identik</strong>, <strong>2 = berlawanan</strong>.
+          Makin kecil nilainya, makin mirip kedua teks.
+        </p>
+      </div>
+      <div class="concept-card">
+        <div class="concept-num">Konsep 3</div>
+        <strong>Similarity = 1 − distance</strong>
+        <p>
+          Karena kita butuh <em>kesamaan</em> (1 = identik, 0 = tidak mirip),
+          cukup kurangkan: <code>similarity = 1 − distance</code>.
+          Threshold P3 adalah <strong>&gt; 0.8</strong>.
+        </p>
+      </div>
+    </div>
+
+    <h3 class="sub-title" style="margin-top:1.75rem">Contoh Angka Konkret</h3>
+    <div class="example-box">
+      <div class="ex-label">Contoh kalkulasi similarity</div>
+
+      <div class="example-row">
+        <span class="q">"Apa ibu kota Indonesia?"</span>
+        <span class="arrow">vs</span>
+        <span class="q">"Apa ibukota Indonesia?"</span>
+        <span class="arrow">→</span>
+        <span class="val">distance ≈ 0.097</span>
+        <span class="arrow">→</span>
+        <span class="val">sim ≈ 0.903</span>
+        <span class="result-hit">✓ CACHE HIT (&gt; 0.8)</span>
+      </div>
+
+      <div class="example-row" style="margin-top:0.6rem">
+        <span class="q">"Apa ibu kota Indonesia?"</span>
+        <span class="arrow">vs</span>
+        <span class="q">"Siapa presiden pertama Indonesia?"</span>
+        <span class="arrow">→</span>
+        <span class="val">distance ≈ 0.329</span>
+        <span class="arrow">→</span>
+        <span class="val">sim ≈ 0.671</span>
+        <span class="result-miss">✗ CACHE MISS (&lt; 0.8)</span>
+      </div>
+    </div>
+
+    <div class="callout callout-info" style="margin-top:0.5rem">
+      <strong>Penjelasan lebih dalam</strong> tentang pgvector, HNSW index, dan pemilihan threshold
+      tersedia di <a href="P7-redis-metrics-pgvector.html" style="color:var(--blue)">P7 §5.4 — pgvector similarity</a>.
+    </div>
+  </section>
+
+  <!-- ══ SECTION 3 — LANGKAH ══ -->
+  <section id="langkah">
+    <h2 class="section-title">
+      <span class="section-num">3</span>Langkah Menjalankan
+    </h2>
+
+    <!-- Langkah 1 -->
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-content">
+        <div class="step-title">Nyalakan PostgreSQL + pgvector via Docker</div>
+        <div class="step-desc">Jalankan stack Docker Compose dari root proyek, lalu tunggu container berstatus <code>healthy</code>.</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>docker compose up -d
+docker compose ps        # tunggu pgvector_db (healthy)</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 2 -->
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-content">
+        <div class="step-title">Setup environment</div>
+        <div class="step-desc">
+          Pastikan setup umum selesai (venv, dependensi, model <code>.gguf</code>).
+          Periksa juga bahwa <code>DB_CONFIG</code> sudah benar di <code>backend/.env</code>:
+        </div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>DB_CONFIG=dbname=mydatabase user=user password=password host=localhost port=5432</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 3 -->
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-content">
+        <div class="step-title">Jalankan server P3</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>cd backend
+venv\Scripts\activate
+uvicorn p3_cache_pgvector:app --port 8003</code></pre>
+        </div>
+        <div class="step-desc">Log yang diharapkan saat startup berhasil:</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>[P3] Database siap — tabel 'semantic_cache' sudah tersedia.
+[P3] llama-server siap.</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 4 -->
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-content">
+        <div class="step-title">Kirim pertanyaan pertama (cache kosong → MISS)</div>
+        <div class="step-desc">
+          Request pertama selalu memanggil LLM karena cache masih kosong.
+          Perhatikan <strong>Known Issue</strong> di Section 5.3 — pastikan perbaikan
+          <code>if row is not None</code> sudah diterapkan agar tidak error 500.
+        </div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8003/chat ^
+  -H "Content-Type: application/json" ^
+  -d "{\"message\":\"Apa ibu kota Indonesia?\",\"max_tokens\":64}"</code></pre>
+        </div>
+        <div class="step-desc">Respons yang diharapkan:</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>{"response": "Ibu kota Indonesia adalah Jakarta...", "cached": false}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 5 -->
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-content">
+        <div class="step-title">Kirim pertanyaan mirip (→ HIT dari cache)</div>
+        <div class="step-desc">
+          Gunakan kata yang sedikit berbeda — model embedding mengenali makna yang sama.
+        </div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>curl -X POST http://127.0.0.1:8003/chat ^
+  -H "Content-Type: application/json" ^
+  -d "{\"message\":\"Apa ibukota Indonesia?\",\"max_tokens\":64}"</code></pre>
+        </div>
+        <div class="step-desc">Respons yang diharapkan (similarity &gt; 0.8 → cache HIT):</div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>{"similarity": 0.903..., "response": "Ibu kota Indonesia adalah Jakarta...", "cached": true}</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Langkah 6 -->
+    <div class="step">
+      <div class="step-num">6</div>
+      <div class="step-content">
+        <div class="step-title">Cek isi cache di pgweb</div>
+        <div class="step-desc">
+          Buka <a href="http://localhost:8081" style="color:var(--blue)" target="_blank">http://localhost:8081</a>,
+          pilih database <code>mydatabase</code>, lalu jalankan query berikut untuk melihat isi tabel:
+        </div>
+        <div class="code-wrap no-label">
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+          <pre><code>SELECT id, prompt, response FROM semantic_cache ORDER BY id;</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 4 — ENDPOINT ══ -->
+  <section id="endpoint">
+    <h2 class="section-title">
+      <span class="section-num">4</span>Endpoint
+    </h2>
+
+    <h3 class="sub-title"><code>POST /chat</code> — Request</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Default</th>
+            <th>Batas</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>message</code></td>
+            <td>string</td>
+            <td><span class="pill pill-red">wajib</span></td>
+            <td>—</td>
+            <td>Pertanyaan atau pesan dari user</td>
+          </tr>
+          <tr>
+            <td><code>temperature</code></td>
+            <td>float</td>
+            <td><code>0.7</code></td>
+            <td>0.0 – 2.0</td>
+            <td>Hanya dipakai saat cache MISS; tidak berpengaruh pada jawaban cache</td>
+          </tr>
+          <tr>
+            <td><code>max_tokens</code></td>
+            <td>int</td>
+            <td><code>256</code></td>
+            <td>1 – 2048</td>
+            <td>Batas panjang jawaban dari LLM; tidak berpengaruh pada jawaban cache</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="sub-title" style="margin-top:2rem"><code>POST /chat</code> — Respons</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Skenario</th>
+            <th>Field yang dikembalikan</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="pill pill-green">Cache HIT</span></td>
+            <td><code>{"similarity": float, "response": string, "cached": true}</code></td>
+            <td>Jawaban dari cache; <code>similarity</code> menunjukkan seberapa dekat pertanyaan dengan cache</td>
+          </tr>
+          <tr>
+            <td><span class="pill pill-orange">Cache MISS</span></td>
+            <td><code>{"response": string, "cached": false}</code></td>
+            <td>Jawaban baru dari LLM; otomatis disimpan ke cache setelah dikembalikan</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="sub-title" style="margin-top:2rem"><code>GET /health</code></h3>
+    <p>Mengembalikan status tiga komponen — format identik dengan P1.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>app</code></td>
+            <td>string</td>
+            <td>Selalu <code>"ok"</code> jika FastAPI menjawab</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_alive</code></td>
+            <td>boolean</td>
+            <td>Proses llama-server masih berjalan (belum exit)</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_ready</code></td>
+            <td>boolean</td>
+            <td>Polling health saat startup berhasil — llama-server siap terima request</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 5 — ALUR KODE ══ -->
+  <section id="kode">
+    <h2 class="section-title">
+      <span class="section-num">5</span>Alur Kode
+    </h2>
+
+    <!-- 5.1 init_db() -->
+    <h3 class="sub-title">5.1 — <code>init_db()</code>: membuat tabel di PostgreSQL</h3>
+    <p>
+      Dipanggil saat startup, sebelum llama-server dijalankan. Mencoba koneksi hingga
+      5 kali dengan jeda 2 detik — berguna saat PostgreSQL masih booting setelah
+      <code>docker compose up</code>.
+    </p>
+    <div class="code-wrap">
+      <span class="code-label">python</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="kw">def</span> <span class="fn">init_db</span>(max_retries=<span class="nu">5</span>, retry_delay=<span class="nu">2.0</span>):
+    <span class="kw">for</span> attempt <span class="kw">in</span> <span class="nb">range</span>(<span class="nu">1</span>, max_retries + <span class="nu">1</span>):
+        conn = get_db_connection()   <span class="cm"># psycopg2.connect + register_vector</span>
+        <span class="kw">if</span> conn:
+            <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+                <span class="cm"># Langkah A — aktifkan extension pgvector</span>
+                cur.execute(<span class="st">"CREATE EXTENSION IF NOT EXISTS vector"</span>)
+
+                <span class="cm"># Langkah B — buat tabel cache (idempotent)</span>
+                cur.execute(<span class="st">"""
+                    CREATE TABLE IF NOT EXISTS semantic_cache (
+                        id       SERIAL PRIMARY KEY,
+                        prompt   TEXT,           -- pertanyaan asli dari user
+                        response TEXT,           -- jawaban LLM yang disimpan
+                        embedding vector(384)    -- vektor 384 dim dari all-MiniLM-L6-v2
+                    )
+                """</span>)
+            conn.commit()
+            <span class="nb">print</span>(<span class="st">"[P3] Database siap — tabel 'semantic_cache' sudah tersedia."</span>)
+            <span class="kw">return</span> <span class="nb">True</span>
+        time.sleep(retry_delay)   <span class="cm"># tunggu PostgreSQL selesai booting</span>
+    <span class="nb">print</span>(<span class="st">"[P3] WARNING: Database tidak tersedia, cache dinonaktifkan."</span>)
+    <span class="kw">return</span> <span class="nb">False</span></code></pre>
+    </div>
+
+    <div class="callout callout-warn">
+      <strong>Urutan penting:</strong> <code>register_vector(conn)</code> di dalam
+      <code>get_db_connection()</code> harus dipanggil <em>setelah</em> extension
+      <code>vector</code> ada di database. Bila urutannya terbalik, psycopg2 akan
+      melempar <em>"type vector does not exist"</em>.
+    </div>
+
+    <!-- 5.2 Alur /chat -->
+    <h3 class="sub-title" style="margin-top:2.5rem">5.2 — Alur <code>/chat</code>: embed → cari → putuskan → simpan</h3>
+    <p>
+      Setiap request melalui empat tahap: embed pertanyaan, cari tetangga terdekat di
+      pgvector, putuskan HIT atau MISS, dan simpan ke cache bila MISS.
+    </p>
+    <div class="code-wrap">
+      <span class="code-label">python</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># [1] Embed pertanyaan user menjadi vektor 384 dimensi</span>
+embedding = embed_model.encode(request.message)
+<span class="cm"># embed_model = SentenceTransformer("all-MiniLM-L6-v2") — dimuat saat startup</span>
+
+<span class="cm"># [2] Cari tetangga terdekat di PostgreSQL dengan pgvector</span>
+conn = get_db_connection()
+<span class="kw">if</span> conn:
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        cur.execute(
+            <span class="st">"""
+            SELECT
+                response,
+                1 - (embedding &lt;=&gt; %s) AS cosine_similarity
+            FROM semantic_cache
+            ORDER BY embedding &lt;=&gt; %s   -- urut dari distance terkecil (paling mirip)
+            LIMIT 1                       -- ambil satu kandidat saja
+            """</span>,
+            (embedding, embedding),       <span class="cm"># dua parameter — dua kali pakai di query</span>
+        )
+        row = cur.fetchone()   <span class="cm"># None bila tabel masih kosong</span>
+
+<span class="cm"># [3] Putuskan: HIT atau MISS?</span>
+<span class="kw">if</span> row <span class="kw">is not</span> <span class="nb">None</span> <span class="kw">and</span> row[<span class="nu">1</span>] &gt; <span class="nu">0.8</span>:
+    <span class="cm"># row[0] = response (teks jawaban), row[1] = similarity (float)</span>
+    conn.close()
+    <span class="kw">return</span> {<span class="st">"similarity"</span>: row[<span class="nu">1</span>], <span class="st">"response"</span>: row[<span class="nu">0</span>], <span class="st">"cached"</span>: <span class="nb">True</span>}
+
+<span class="cm"># [4] MISS — panggil LLM</span>
+payload = {
+    <span class="st">"messages"</span>: [{<span class="st">"role"</span>: <span class="st">"user"</span>, <span class="st">"content"</span>: request.message}],
+    <span class="st">"temperature"</span>: request.temperature,
+    <span class="st">"max_tokens"</span>: request.max_tokens,
+}
+resp = <span class="kw">await</span> client.post(<span class="nb">f</span><span class="st">"{LLAMA_BASE_URL}/v1/chat/completions"</span>, json=payload)
+response_text = resp.json()[<span class="st">"choices"</span>][<span class="nu">0</span>][<span class="st">"message"</span>][<span class="st">"content"</span>]
+
+<span class="cm"># [5] Simpan ke cache agar request berikutnya bisa jadi HIT</span>
+<span class="kw">if</span> conn:
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        cur.execute(
+            <span class="st">"INSERT INTO semantic_cache (prompt, response, embedding) VALUES (%s, %s, %s)"</span>,
+            (request.message, response_text, embedding),
+        )
+    conn.commit()
+    conn.close()
+
+<span class="kw">return</span> {<span class="st">"response"</span>: response_text, <span class="st">"cached"</span>: <span class="nb">False</span>}</code></pre>
+    </div>
+
+    <!-- 5.3 Known Issue -->
+    <h3 class="sub-title" style="margin-top:2.5rem">5.3 — Known Issue: tabel kosong → <code>TypeError</code></h3>
+    <div class="card">
+      <div class="card-row">
+        <div class="card-num">!</div>
+        <div class="card-body">
+          <strong>Bug di kode asli P3</strong>
+          <p>Ketika <code>semantic_cache</code> masih kosong, <code>cur.fetchone()</code>
+          mengembalikan <code>None</code>. Kode asli langsung mengevaluasi <code>row[1] &gt; 0.8</code>
+          tanpa mengecek <code>None</code> terlebih dahulu, sehingga request pertama
+          selalu gagal dengan <strong>HTTP 500 / TypeError</strong>.</p>
+        </div>
+      </div>
+    </div>
+    <div class="code-wrap">
+      <span class="code-label">python — kode asli (bug)</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># KODE ASLI — berpotensi TypeError saat tabel kosong</span>
+<span class="kw">if</span> row[<span class="nu">1</span>] &gt; <span class="nu">0.8</span>:   <span class="cm"># ← TypeError: 'NoneType' object is not subscriptable!</span>
+    ...</code></pre>
+    </div>
+    <div class="code-wrap" style="margin-top:0.5rem">
+      <span class="code-label">python — perbaikan</span>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      <pre><code><span class="cm"># PERBAIKAN — guard None sebelum akses indeks</span>
+<span class="kw">if</span> row <span class="kw">is not</span> <span class="nb">None</span> <span class="kw">and</span> row[<span class="nu">1</span>] &gt; <span class="nu">0.8</span>:
+    ...</code></pre>
+    </div>
+    <div class="callout callout-green" style="margin-top:0.5rem">
+      <strong>Sudah diperbaiki di P7:</strong> P7 menggunakan pola
+      <code>if row is not None and row[1] &gt;= SEMANTIC_THRESHOLD</code>
+      dengan threshold yang bisa dikonfigurasi lewat <code>.env</code>.
+    </div>
+  </section>
+
+  <!-- ══ SECTION 6 — BATASAN ══ -->
+  <section id="batasan">
+    <h2 class="section-title">
+      <span class="section-num">6</span>Batasan
+    </h2>
+    <ul class="limit-list">
+      <li>
+        <div class="li-icon">1</div>
+        <div>
+          <strong style="color:var(--text)">Threshold hardcode</strong> —
+          Nilai <code>0.8</code> tertanam langsung di kode, tidak bisa diubah lewat
+          <code>.env</code>. P7 sudah memperbaiki ini dengan variabel
+          <code>SEMANTIC_THRESHOLD</code> yang bisa dikonfigurasi.
+        </div>
+      </li>
+      <li>
+        <div class="li-icon">2</div>
+        <div>
+          <strong style="color:var(--text)">Tidak ada vector index</strong> —
+          pgvector melakukan <em>sequential scan</em> untuk setiap query.
+          Makin banyak data di <code>semantic_cache</code>, makin lambat pencarian.
+          Index HNSW (tersedia di pgvector) akan mengatasi ini.
+        </div>
+      </li>
+      <li>
+        <div class="li-icon">3</div>
+        <div>
+          <strong style="color:var(--text)">Hanya ambil satu kandidat (LIMIT 1)</strong> —
+          Hanya satu entri cache terdekat yang dievaluasi.
+          Bila ada beberapa pertanyaan serupa dengan jawaban berbeda, hanya yang paling
+          dekat secara vektor yang digunakan.
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <!-- ══ SECTION 7 — TROUBLESHOOTING ══ -->
+  <section id="troubleshooting">
+    <h2 class="section-title">
+      <span class="section-num">7</span>Troubleshooting
+    </h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>DB connection error</code> di log startup</td>
+            <td>PostgreSQL belum berjalan</td>
+            <td>Jalankan <code>docker compose up -d</code> dan tunggu status <code>healthy</code></td>
+          </tr>
+          <tr>
+            <td><em>Database tidak tersedia setelah semua percobaan, cache dinonaktifkan</em></td>
+            <td><code>DB_CONFIG</code> di <code>.env</code> salah (host, port, user, atau password)</td>
+            <td>Periksa dan koreksi nilai <code>DB_CONFIG</code> di <code>backend/.env</code></td>
+          </tr>
+          <tr>
+            <td>HTTP 500 pada request pertama (cache kosong)</td>
+            <td>Known issue — <code>row</code> adalah <code>None</code> tapi kode tidak memeriksa sebelum akses <code>row[1]</code></td>
+            <td>Terapkan perbaikan <code>if row is not None and row[1] &gt; 0.8</code> (lihat Section 5.3)</td>
+          </tr>
+          <tr>
+            <td><code>cached</code> selalu <code>false</code> meski pertanyaan mirip</td>
+            <td>Similarity di bawah threshold 0.8 — pertanyaan tidak cukup dekat secara semantik</td>
+            <td>Coba pertanyaan yang lebih sinonim, atau turunkan threshold (lihat P7 untuk konfigurasi dinamis)</td>
+          </tr>
+          <tr>
+            <td><code>/chat</code> mengembalikan 503</td>
+            <td>llama-server belum siap atau sudah mati setelah startup</td>
+            <td>Jalankan <code>curl http://127.0.0.1:8003/health</code>, lalu baca <code>backend/llama_server_p3.log</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ BOTTOM NAVIGATION ══ -->
+  <nav class="bottom-nav">
+    <a href="P2-saka-nlp-optimization.html">
+      <span>←</span> P2-saka-nlp-optimization.html
+    </a>
+    <a href="P4-feedback-loop-pgvector.html">
+      P4-feedback-loop-pgvector.html <span>→</span>
+    </a>
+  </nav>
+
+</main>
+
+<!-- ══════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════ -->
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-label">Dokumentasi Modul</div>
+    <div class="footer-links">
+      <a href="00-setup.html">00 — Setup</a>
+      <a href="P1-basic-llm.html">P1 — Basic LLM</a>
+      <a href="P2-saka-nlp-optimization.html">P2 — Saka NLP</a>
+      <a href="P3-semantic-cache-pgvector.html">P3 — Semantic Cache</a>
+      <a href="P4-feedback-loop-pgvector.html">P4 — Feedback Loop</a>
+      <a href="P5-rag-duckdb.html">P5 — RAG DuckDB</a>
+      <a href="P6-rag-pgvector.html">P6 — RAG pgvector</a>
+      <a href="P7-redis-metrics-pgvector.html">P7 — Redis Metrics</a>
+    </div>
+    <div class="footer-copy">End-to-End LLM Serving — dokumentasi teknis proyek.</div>
+  </div>
+</footer>
+
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    const text = pre.innerText;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    }).catch(() => {
+      // fallback for older browsers
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>

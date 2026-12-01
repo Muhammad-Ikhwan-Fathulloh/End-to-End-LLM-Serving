@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P6 — RAG dengan pgvector (Persisten) | End-to-End LLM Serving</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c0c10;
+      --bg-card: #13131a;
+      --bg-hover: #18181f;
+      --border: #252530;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --muted2: #94a3b8;
+      --indigo: #6366f1;
+      --purple: #a855f7;
+      --green: #22c55e;
+      --blue: #3b82f6;
+      --orange: #f97316;
+      --red: #ef4444;
+      --yellow: #eab308;
+      --cyan: #06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    /* ── Navbar ── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(12, 12, 16, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .nav-brand {
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--blue);
+      text-decoration: none;
+      white-space: nowrap;
+      margin-right: 8px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--bg-hover); }
+    .nav-sep { color: var(--border); padding: 0 2px; font-size: 0.75rem; user-select: none; }
+    .navbar-spacer { flex: 1; }
+
+    /* ── Layout ── */
+    .container {
+      max-width: 940px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ── Page Header ── */
+    .page-header {
+      padding: 52px 0 40px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 48px;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    .badge-p6     { background: rgba(59,130,246,.18);  color: var(--blue);   border: 1px solid rgba(59,130,246,.35); }
+    .badge-port   { background: rgba(59,130,246,.12);  color: #93c5fd;       border: 1px solid rgba(59,130,246,.3);  font-family: 'JetBrains Mono', monospace; font-weight: 500; }
+    .badge-docker { background: rgba(249,115,22,.12);  color: var(--orange); border: 1px solid rgba(249,115,22,.3); }
+
+    .page-header h1 {
+      font-size: clamp(22px, 4vw, 32px);
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, var(--text) 0%, var(--blue) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .page-header .desc {
+      color: var(--muted2);
+      font-size: 15.5px;
+      max-width: 720px;
+      line-height: 1.65;
+    }
+    .page-header .desc strong { color: var(--text); font-weight: 600; }
+
+    /* ── Sections ── */
+    section { margin-bottom: 56px; }
+
+    h2 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .s1 .sec-num { background: rgba(59,130,246,.2);  color: var(--blue); }
+    .s2 .sec-num { background: rgba(6,182,212,.2);   color: var(--cyan); }
+    .s3 .sec-num { background: rgba(168,85,247,.2);  color: var(--purple); }
+    .s4 .sec-num { background: rgba(34,197,94,.2);   color: var(--green); }
+    .s5 .sec-num { background: rgba(249,115,22,.2);  color: var(--orange); }
+    .s6 .sec-num { background: rgba(99,102,241,.2);  color: var(--indigo); }
+    .s7 .sec-num { background: rgba(234,179,8,.2);   color: var(--yellow); }
+    .s8 .sec-num { background: rgba(239,68,68,.2);   color: var(--red); }
+
+    h3 {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--muted2);
+      margin: 28px 0 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    p { color: var(--muted2); margin-bottom: 14px; line-height: 1.7; }
+    p strong { color: var(--text); font-weight: 600; }
+    ul { margin: 10px 0 14px 1.4rem; }
+    ul li { color: var(--muted2); margin-bottom: 6px; font-size: 0.9rem; line-height: 1.65; }
+    ul li strong { color: var(--text); }
+
+    /* ── Tables ── */
+    .table-wrap { overflow-x: auto; margin-bottom: 20px; border-radius: 10px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    thead tr { background: rgba(255,255,255,.03); }
+    th {
+      padding: 11px 16px;
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted2);
+      vertical-align: top;
+      line-height: 1.6;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-hover); }
+    td strong { color: var(--text); font-weight: 600; }
+    td:first-child { color: var(--text); }
+
+    /* pill/chip */
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .pill-green  { background: rgba(34,197,94,.15);  color: var(--green); }
+    .pill-blue   { background: rgba(59,130,246,.15); color: var(--blue); }
+    .pill-orange { background: rgba(249,115,22,.15); color: var(--orange); }
+    .pill-red    { background: rgba(239,68,68,.15);  color: var(--red); }
+    .pill-yellow { background: rgba(234,179,8,.15);  color: var(--yellow); }
+    .pill-cyan   { background: rgba(6,182,212,.15);  color: var(--cyan); }
+
+    /* ── Code blocks ── */
+    .code-wrap {
+      position: relative;
+      margin: 14px 0 22px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0e0e14;
+      overflow: hidden;
+    }
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: rgba(255,255,255,.03);
+      border-bottom: 1px solid var(--border);
+    }
+    .code-lang {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .copy-btn {
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: 'Inter', sans-serif;
+      letter-spacing: 0.03em;
+    }
+    .copy-btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--muted); }
+    .copy-btn.copied { color: var(--green); border-color: rgba(34,197,94,.4); }
+
+    pre {
+      overflow-x: auto;
+      padding: 18px 20px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      line-height: 1.65;
+      tab-size: 4;
+      color: var(--text);
+    }
+    code { font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+
+    /* inline code */
+    p code, li code, td code, h3 code {
+      background: rgba(59,130,246,.12);
+      border: 1px solid rgba(59,130,246,.2);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 12.5px;
+      color: #93c5fd;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* ── Syntax highlight ── */
+    .kw  { color: #c792ea; }
+    .fn  { color: #82aaff; }
+    .st  { color: #c3e88d; }
+    .cm  { color: #546e7a; font-style: italic; }
+    .nm  { color: #f78c6c; }
+    .op  { color: #89ddff; }
+    .cn  { color: #ffcb6b; }
+    .at  { color: #f07178; }
+
+    /* ── ASCII Diagram ── */
+    .diagram-box {
+      background: #0e0e14;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--blue);
+      border-radius: 9px;
+      padding: 20px 24px;
+      margin: 16px 0 22px;
+      overflow-x: auto;
+    }
+    .diagram-box pre {
+      padding: 0;
+      color: #93c5fd;
+      font-size: 0.82rem;
+      line-height: 1.8;
+      background: none;
+      border: none;
+    }
+    .diagram-box .dg-green  { color: var(--green); }
+    .diagram-box .dg-blue   { color: var(--blue); font-weight: 600; }
+    .diagram-box .dg-orange { color: var(--orange); }
+    .diagram-box .dg-muted  { color: var(--muted); }
+
+    /* ── Callout ── */
+    .callout {
+      display: flex;
+      gap: 14px;
+      padding: 14px 18px;
+      border-radius: 9px;
+      margin: 14px 0 22px;
+      border: 1px solid;
+    }
+    .callout.info   { background: rgba(59,130,246,.08);  border-color: rgba(59,130,246,.25);  color: #93c5fd; }
+    .callout.warn   { background: rgba(234,179,8,.08);   border-color: rgba(234,179,8,.25);   color: #fde047; }
+    .callout.tip    { background: rgba(34,197,94,.08);   border-color: rgba(34,197,94,.25);   color: #86efac; }
+    .callout.danger { background: rgba(239,68,68,.08);   border-color: rgba(239,68,68,.25);   color: #fca5a5; }
+    .callout .icon  { font-size: 18px; flex-shrink: 0; }
+    .callout .body  { font-size: 13.5px; line-height: 1.6; }
+    .callout .body strong { color: var(--text); }
+    .callout .body code {
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-size: 12px;
+      color: inherit;
+    }
+
+    /* ── Steps ── */
+    .steps { counter-reset: step; list-style: none; padding: 0; }
+    .steps li {
+      counter-increment: step;
+      display: flex;
+      gap: 16px;
+      padding: 18px 0;
+      border-bottom: 1px solid rgba(37,37,48,.7);
+    }
+    .steps li:last-child { border-bottom: none; }
+    .steps li::before {
+      content: counter(step);
+      display: flex; align-items: center; justify-content: center;
+      width: 30px; height: 30px; min-width: 30px;
+      flex-shrink: 0;
+      background: linear-gradient(135deg, var(--blue), #1d4ed8);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 50%;
+      margin-top: 2px;
+    }
+    .steps li .step-body { flex: 1; min-width: 0; }
+    .steps li .step-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+    .steps li .step-desc  { color: var(--muted2); font-size: 13.5px; margin-bottom: 10px; }
+    .steps li .step-desc:last-child { margin-bottom: 0; }
+
+    /* ── Bottom nav ── */
+    .page-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 28px 0;
+      border-top: 1px solid var(--border);
+      margin-top: 56px;
+      flex-wrap: wrap;
+    }
+    .page-nav a {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .page-nav a:hover {
+      background: var(--bg-hover);
+      color: var(--text);
+      border-color: var(--blue);
+    }
+
+    /* ── Footer ── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 24px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    footer .foot-links {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    footer a { color: var(--muted2); text-decoration: none; transition: color 0.15s; }
+    footer a:hover { color: var(--text); }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Responsive ── */
+    @media (max-width: 640px) {
+      .navbar { padding: 0 16px; }
+      .container { padding: 0 16px 60px; }
+      .page-header { padding: 36px 0 28px; }
+      .page-header h1 { font-size: 22px; }
+      pre { font-size: 12px; }
+      h2 { font-size: 17px; }
+      .nav-links .hide-sm { display: none; }
+      .page-nav { gap: 10px; }
+      .page-nav a { font-size: 12.5px; padding: 8px 14px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════
+     NAVBAR
+══════════════════════════════════════════════════════════ -->
+<nav class="navbar">
+  <a class="nav-brand" href="../index.html">⬡ LLM Serving</a>
+  <div class="nav-links">
+    <a href="../index.html">Home</a>
+    <span class="nav-sep">|</span>
+    <a href="../frontend/index.html" class="hide-sm">Dashboard</a>
+    <span class="nav-sep hide-sm">|</span>
+    <a href="#pgvector" class="hide-sm">pgvector</a>
+    <a href="#embedding" class="hide-sm">Embedding</a>
+    <a href="#chunking" class="hide-sm">Chunking</a>
+    <a href="#langkah">Langkah</a>
+    <a href="#endpoint">Endpoint</a>
+    <a href="#kode">Kode</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+  </div>
+  <div class="navbar-spacer"></div>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════
+     MAIN
+══════════════════════════════════════════════════════════ -->
+<div class="container">
+
+  <!-- PAGE HEADER -->
+  <header class="page-header" id="top">
+    <div class="header-badges">
+      <span class="badge badge-p6">P6</span>
+      <span class="badge badge-port">:8006</span>
+      <span class="badge badge-docker">🐳 Butuh Docker</span>
+    </div>
+    <h1>RAG dengan pgvector (Persisten)</h1>
+    <p class="desc">
+      Versi <strong>persisten</strong> dari P5 — dokumen disimpan di <strong>PostgreSQL + pgvector</strong>,
+      bukan di memori, sehingga tetap ada setelah server restart. Dokumen ditambahkan lewat
+      <code>POST /add-text</code>, lalu setiap pertanyaan di <code>POST /chat</code> dicocokkan ke
+      dokumen terdekat menggunakan operator <strong>cosine distance <code>&lt;=&gt;</code></strong>.
+      File: <code>backend/p6_rag_pgvector.py</code>.
+    </p>
+  </header>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 1 — TUJUAN
+  ══════════════════════════════════════════════════════ -->
+  <section id="tujuan">
+    <h2 class="s1"><span class="sec-num">1</span>Tujuan</h2>
+
+    <p>
+      P6 adalah <strong>RAG (Retrieval-Augmented Generation) persisten</strong>. Berbeda dengan P5
+      yang menyimpan dokumen di DuckDB in-memory, P6 menggunakan <strong>PostgreSQL + pgvector</strong>
+      sebagai vector store yang tetap hidup setelah server berhenti. Dokumen ditambahkan lewat API
+      (<code>/add-text</code>), di-embed menjadi vektor 384 dimensi, lalu disimpan ke tabel
+      <code>documents</code>. Saat ada pertanyaan, query di-embed dan dokumen terdekat diambil
+      dengan cosine distance, kemudian disertakan sebagai konteks ke llama-server.
+    </p>
+
+    <h3>Diagram Alur</h3>
+    <div class="diagram-box">
+      <pre>
+<span class="dg-blue">POST /add-text</span>  { texts: ["teks1", "teks2"] }
+  │
+  ├─ chunk(teks) ─► embed_model.encode()  <span class="dg-muted">→ float32[384]</span>
+  └─ INSERT INTO documents (content, embedding)  <span class="dg-muted">→ PostgreSQL + pgvector</span>
+
+
+<span class="dg-blue">POST /chat</span>  { message: "Di mana kucing oren tidur?" }
+  │
+  ├─ embed_model.encode(message)  <span class="dg-muted">→ vektor query [384]</span>
+  │
+  ├─ SELECT content
+  │  FROM documents
+  │  ORDER BY embedding <span class="dg-blue">&lt;=&gt;</span> query_vector  <span class="dg-muted">← cosine distance</span>
+  │  LIMIT 1                                   <span class="dg-muted">← dokumen paling mirip</span>
+  │
+  ├─ prompt: "Context: {context}\n\nQuestion: {msg}"
+  │
+  └─ POST llama-server /v1/chat/completions  <span class="dg-muted">→ jawaban LLM</span>
+  </pre>
+    </div>
+
+    <div class="callout tip">
+      <span class="icon">✅</span>
+      <div class="body">
+        <strong>Perbedaan utama dengan P5:</strong> Restart server → data P5 hilang (in-memory).
+        Data P6 tetap ada karena tersimpan di PostgreSQL container Docker.
+        Jalankan <code>docker compose up -d</code> untuk memulai database.
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 2 — PGVECTOR
+  ══════════════════════════════════════════════════════ -->
+  <section id="pgvector">
+    <h2 class="s2"><span class="sec-num">2</span>Pengenalan pgvector</h2>
+
+    <p>
+      <strong>pgvector</strong> adalah ekstensi open-source untuk PostgreSQL yang menambahkan tipe
+      data <code>vector</code> dan operator pencarian kemiripan berbasis vektor. Dengan pgvector,
+      PostgreSQL menjadi <strong>vector database</strong> tanpa perlu service tambahan seperti
+      Pinecone, Weaviate, atau Qdrant.
+    </p>
+
+    <h3>Operator &amp; Fungsi Utama</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Operator / Fungsi</th>
+            <th>Kegunaan</th>
+            <th>Contoh SQL</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>&lt;=&gt;</code></td>
+            <td>Cosine distance — 0 = identik, 2 = berlawanan</td>
+            <td><code>ORDER BY embedding &lt;=&gt; q</code></td>
+          </tr>
+          <tr>
+            <td><code>&lt;-&gt;</code></td>
+            <td>Euclidean (L2) distance</td>
+            <td><code>ORDER BY embedding &lt;-&gt; q</code></td>
+          </tr>
+          <tr>
+            <td><code>&lt;#&gt;</code></td>
+            <td>Negative inner product (dot product)</td>
+            <td><code>ORDER BY embedding &lt;#&gt; q</code></td>
+          </tr>
+          <tr>
+            <td><code>1 - (v &lt;=&gt; q)</code></td>
+            <td>Cosine <em>similarity</em> (0–1, makin besar makin mirip)</td>
+            <td><code>SELECT 1 - (embedding &lt;=&gt; q)</code></td>
+          </tr>
+          <tr>
+            <td><code>vector(n)</code></td>
+            <td>Tipe kolom vektor berdimensi-n</td>
+            <td><code>embedding vector(384)</code></td>
+          </tr>
+          <tr>
+            <td><code>CREATE EXTENSION vector</code></td>
+            <td>Mengaktifkan pgvector di database — dijalankan sekali</td>
+            <td><code>CREATE EXTENSION IF NOT EXISTS vector</code></td>
+          </tr>
+          <tr>
+            <td><code>register_vector(conn)</code></td>
+            <td>Python: mendaftarkan tipe <code>vector</code> ke psycopg2</td>
+            <td>Wajib setelah extension aktif</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout info">
+      <span class="icon">ℹ️</span>
+      <div class="body">
+        <strong>Pilih operator yang tepat:</strong><br>
+        Teks / NLP (embedding cosine-optimized) → gunakan <code>&lt;=&gt;</code> (cosine distance)<br>
+        Image / audio (L2-optimized) → gunakan <code>&lt;-&gt;</code> (euclidean)<br>
+        Dot-product model (e.g. OpenAI ada-002) → gunakan <code>&lt;#&gt;</code> (inner product)<br><br>
+        Model <code>sentence-transformers</code> (termasuk <code>all-MiniLM-L6-v2</code>) menghasilkan
+        vektor yang dinormalisasi, sehingga <code>&lt;=&gt;</code> dan <code>&lt;-&gt;</code> menghasilkan
+        ranking yang sama. Namun <strong>cosine <code>&lt;=&gt;</code></strong> adalah konvensi
+        standar untuk teks.
+      </div>
+    </div>
+
+    <h3>Index Vektor: HNSW vs IVFFlat</h3>
+    <p>
+      Tanpa index, pgvector melakukan <strong>brute-force</strong> (scan semua baris) — cukup
+      untuk &lt; 10.000 dokumen. Untuk data lebih besar, tambahkan index setelah data dimasukkan:
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">sql — HNSW index (direkomendasikan)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm">-- Buat setelah data sudah di-insert</span>
+<span class="kw">CREATE INDEX ON</span> documents
+<span class="kw">USING</span> hnsw (embedding vector_cosine_ops);</pre>
+    </div>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">sql — IVFFlat index</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm">-- Buat setelah minimal ~1000 baris ada di tabel</span>
+<span class="kw">CREATE INDEX ON</span> documents
+<span class="kw">USING</span> ivfflat (embedding vector_cosine_ops)
+<span class="kw">WITH</span> (lists = <span class="nm">100</span>);</pre>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kriteria</th>
+            <th>HNSW</th>
+            <th>IVFFlat</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Kecepatan query</td>
+            <td><span class="pill pill-green">⚡ Sangat cepat</span></td>
+            <td><span class="pill pill-yellow">🟡 Cepat</span></td>
+          </tr>
+          <tr>
+            <td>Akurasi (recall)</td>
+            <td><span class="pill pill-green">🟢 Tinggi</span></td>
+            <td><span class="pill pill-yellow">🟡 Sedang</span></td>
+          </tr>
+          <tr>
+            <td>Build time</td>
+            <td><span class="pill pill-yellow">🟡 Lambat</span></td>
+            <td><span class="pill pill-green">🟢 Cepat</span></td>
+          </tr>
+          <tr>
+            <td>Cocok untuk</td>
+            <td>Pencarian real-time, production</td>
+            <td>Batch / offline, budget memori ketat</td>
+          </tr>
+          <tr>
+            <td>Minimum data sebelum build</td>
+            <td>Bisa langsung</td>
+            <td>~1.000 baris</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 3 — MODEL EMBEDDING
+  ══════════════════════════════════════════════════════ -->
+  <section id="embedding">
+    <h2 class="s3"><span class="sec-num">3</span>Model Embedding</h2>
+
+    <p>
+      Model embedding mengubah teks menjadi vektor angka. Kualitas embedding
+      <strong>sangat menentukan</strong> kualitas retrieval RAG — model yang salah pilih
+      akan menghasilkan retrieval yang tidak relevan meski pipeline-nya benar.
+    </p>
+
+    <h3>Model Ringan (CPU-friendly, cocok untuk laptop)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Dimensi</th>
+            <th>Ukuran</th>
+            <th>Bahasa</th>
+            <th>Cocok untuk</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>all-MiniLM-L6-v2</code> <span class="pill pill-blue">✅ dipakai P6</span></td>
+            <td>384</td>
+            <td>~22 MB</td>
+            <td>Inggris</td>
+            <td>Demo, prototipe, data Inggris</td>
+          </tr>
+          <tr>
+            <td><code>all-MiniLM-L12-v2</code></td>
+            <td>384</td>
+            <td>~33 MB</td>
+            <td>Inggris</td>
+            <td>Inggris, lebih akurat dari L6</td>
+          </tr>
+          <tr>
+            <td><code>paraphrase-multilingual-MiniLM-L12-v2</code></td>
+            <td>384</td>
+            <td>~118 MB</td>
+            <td>50+ bahasa</td>
+            <td><strong>Bahasa Indonesia ✅</strong></td>
+          </tr>
+          <tr>
+            <td><code>LaBSE</code></td>
+            <td>768</td>
+            <td>~487 MB</td>
+            <td>109 bahasa</td>
+            <td>Multilingual, akurasi tinggi</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Model Kuat (GPU atau API)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Dimensi</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>text-embedding-3-small</code> (OpenAI)</td>
+            <td>1536</td>
+            <td>Via API, berbayar, performa tinggi</td>
+          </tr>
+          <tr>
+            <td><code>text-embedding-3-large</code> (OpenAI)</td>
+            <td>3072</td>
+            <td>Via API, berbayar, terbaik dari OpenAI</td>
+          </tr>
+          <tr>
+            <td><code>intfloat/multilingual-e5-large</code></td>
+            <td>1024</td>
+            <td>Open-source, multilingual, sangat baik</td>
+          </tr>
+          <tr>
+            <td><code>BAAI/bge-m3</code></td>
+            <td>1024</td>
+            <td>Open-source terbaik saat ini (2024), multilingual</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Cara Ganti Model di Python</h3>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — backend/p6_rag_pgvector.py</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># Default (Inggris, ringan, 384 dimensi):</span>
+embed_model = SentenceTransformer(<span class="st">"all-MiniLM-L6-v2"</span>)
+
+<span class="cm"># Ganti untuk support Bahasa Indonesia (384 dimensi — tidak perlu ubah tabel):</span>
+embed_model = SentenceTransformer(<span class="st">"paraphrase-multilingual-MiniLM-L12-v2"</span>)
+
+<span class="cm"># Model yang membutuhkan dimensi berbeda (UBAH tabel!):</span>
+embed_model = SentenceTransformer(<span class="st">"BAAI/bge-m3"</span>)
+<span class="cm"># ↑ dimensi 1024 → ubah CREATE TABLE menjadi: embedding vector(1024)</span></pre>
+    </div>
+
+    <div class="callout danger">
+      <span class="icon">⚠️</span>
+      <div class="body">
+        <strong>Peringatan ganti model:</strong> Jika Anda mengganti model embedding setelah
+        ada data di tabel, <strong>hapus tabel lama</strong> (<code>DROP TABLE documents</code>)
+        dan buat ulang dengan dimensi yang benar, lalu re-insert semua dokumen.
+        Mencampur embedding dari model berbeda di satu kolom menghasilkan retrieval yang kacau
+        karena vektor berada di ruang geometri yang berbeda.
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 4 — CHUNKING
+  ══════════════════════════════════════════════════════ -->
+  <section id="chunking">
+    <h2 class="s4"><span class="sec-num">4</span>Strategi Chunking</h2>
+
+    <p>
+      <strong>Chunking</strong> adalah proses memotong dokumen panjang menjadi potongan kecil
+      (<em>chunks</em>) sebelum di-embed dan disimpan. Ini adalah langkah
+      <strong>paling kritis</strong> dalam pipeline RAG — chunking buruk menghasilkan retrieval
+      buruk, yang menghasilkan jawaban buruk.
+    </p>
+
+    <div class="callout warn">
+      <span class="icon">⚡</span>
+      <div class="body">
+        <strong>Mengapa chunking diperlukan?</strong> Model embedding memiliki batas panjang token
+        (256–512 token untuk model ringan seperti <code>all-MiniLM-L6-v2</code>). Dokumen panjang
+        yang dipaksakan melebihi batas ini akan <strong>terpotong diam-diam</strong> — konteks
+        di akhir dokumen hilang tanpa peringatan.<br><br>
+        <code>Dokumen 5000 kata → embed langsung → HANYA 512 token pertama yang di-encode ❌</code><br>
+        <code>Dokumen 5000 kata → chunk 500 kata → 10 chunk → embed tiap chunk → akurat ✅</code>
+      </div>
+    </div>
+
+    <h3>A. Fixed-Size Chunking (Paling Sederhana)</h3>
+    <p>
+      Potong dokumen setiap N karakter, dengan <strong>overlap</strong> agar konteks di batas
+      chunk tidak hilang. Paling mudah diimplementasikan, cocok untuk prototipe cepat.
+    </p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — fixed-size chunking</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">def</span> <span class="fn">chunk_fixed</span>(text: str, chunk_size: int = <span class="nm">500</span>, overlap: int = <span class="nm">100</span>) -> list[str]:
+    <span class="st">"""Potong teks setiap chunk_size karakter, dengan overlap karakter."""</span>
+    chunks = []
+    start = <span class="nm">0</span>
+    <span class="kw">while</span> start &lt; len(text):
+        end = start + chunk_size
+        chunks.append(text[start:end])
+        start += chunk_size - overlap  <span class="cm"># mundur sebesar overlap</span>
+    <span class="kw">return</span> chunks
+
+<span class="cm"># Contoh penggunaan:</span>
+<span class="cm"># text = "Dokumen panjang berisi banyak informasi..."</span>
+<span class="cm"># chunks = chunk_fixed(text, chunk_size=500, overlap=100)</span>
+<span class="cm"># Kapan pakai: data tidak terstruktur, teks biasa, prototipe cepat.</span></pre>
+    </div>
+
+    <h3>B. Paragraph Chunking (Direkomendasikan untuk Teks Alami)</h3>
+    <p>
+      Potong berdasarkan batas paragraf, sehingga setiap chunk bermakna utuh. Lebih baik dari
+      fixed-size karena tidak memotong di tengah kalimat. Cocok untuk artikel, berita, dokumen
+      dengan struktur paragraf.
+    </p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — paragraph chunking</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">import</span> re
+
+<span class="kw">def</span> <span class="fn">chunk_by_paragraph</span>(text: str, max_chars: int = <span class="nm">800</span>) -> list[str]:
+    <span class="st">"""Gabungkan paragraf hingga batas max_chars, lalu potong."""</span>
+    paragraphs = [p.strip() <span class="kw">for</span> p <span class="kw">in</span> text.split(<span class="st">"\n\n"</span>) <span class="kw">if</span> p.strip()]
+    chunks = []
+    current = <span class="st">""</span>
+    <span class="kw">for</span> para <span class="kw">in</span> paragraphs:
+        <span class="kw">if</span> len(current) + len(para) + <span class="nm">2</span> &lt;= max_chars:
+            current += (<span class="st">"\n\n"</span> <span class="kw">if</span> current <span class="kw">else</span> <span class="st">""</span>) + para
+        <span class="kw">else</span>:
+            <span class="kw">if</span> current:
+                chunks.append(current)
+            current = para
+    <span class="kw">if</span> current:
+        chunks.append(current)
+    <span class="kw">return</span> chunks
+
+<span class="cm"># Kapan pakai: artikel, berita, dokumen Word/PDF dengan struktur paragraf.</span></pre>
+    </div>
+
+    <h3>C. Semantic Chunking (Paling Cerdas, Lebih Berat)</h3>
+    <p>
+      Potong berdasarkan pergeseran makna antar kalimat menggunakan library seperti LangChain.
+      Paling akurat, cocok untuk dokumen teknis dan laporan panjang.
+    </p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — LangChain RecursiveCharacterTextSplitter</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># install: pip install langchain-text-splitters</span>
+<span class="kw">from</span> langchain_text_splitters <span class="kw">import</span> RecursiveCharacterTextSplitter
+
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=<span class="nm">500</span>,        <span class="cm"># target karakter per chunk</span>
+    chunk_overlap=<span class="nm">100</span>,    <span class="cm"># overlap antar chunk</span>
+    separators=[<span class="st">"\n\n"</span>, <span class="st">"\n"</span>, <span class="st">". "</span>, <span class="st">" "</span>, <span class="st">""</span>],  <span class="cm"># urutan prioritas</span>
+)
+chunks = splitter.split_text(long_text)
+
+<span class="cm"># Kapan pakai: dokumen teknis, buku, laporan panjang.</span></pre>
+    </div>
+
+    <h3>Panduan Ukuran Chunk per Use Case</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kasus Penggunaan</th>
+            <th>Ukuran Chunk</th>
+            <th>Overlap</th>
+            <th>Alasan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>FAQ / chatbot pendek</td>
+            <td>200–300 token</td>
+            <td>20–50</td>
+            <td>Jawaban ringkas, context window kecil</td>
+          </tr>
+          <tr>
+            <td>Artikel / blog</td>
+            <td>400–600 token</td>
+            <td>50–100</td>
+            <td>Paragraf alami biasanya 300–500 token</td>
+          </tr>
+          <tr>
+            <td>Dokumen teknis / manual</td>
+            <td>600–800 token</td>
+            <td>100–150</td>
+            <td>Perlu konteks lebih luas antar paragraf</td>
+          </tr>
+          <tr>
+            <td>Buku / laporan panjang</td>
+            <td>800–1000 token</td>
+            <td>150–200</td>
+            <td>Bab dan sub-bab punya konteks besar</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout info">
+      <span class="icon">💡</span>
+      <div class="body">
+        <strong>Aturan praktis:</strong> Chunk &lt; 100 token kehilangan konteks, retrieval tidak akurat.
+        Chunk &gt; 1000 token melebihi batas model embedding, noise meningkat.
+        Selalu tambahkan overlap 10–20% dari ukuran chunk agar kalimat di perbatasan tidak terpotong maknanya.
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 5 — LANGKAH MENJALANKAN
+  ══════════════════════════════════════════════════════ -->
+  <section id="langkah">
+    <h2 class="s5"><span class="sec-num">5</span>Langkah Menjalankan</h2>
+
+    <ol class="steps">
+      <li>
+        <div class="step-body">
+          <div class="step-title">Nyalakan PostgreSQL + pgvector via Docker</div>
+          <p class="step-desc">Container <code>pgvector_db</code> harus berstatus <code>healthy</code> sebelum server P6 dijalankan.</p>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>docker compose up -d
+docker compose ps    <span class="cm"># pgvector_db harus healthy</span></pre>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="step-body">
+          <div class="step-title">Setup umum selesai</div>
+          <p class="step-desc">Virtual environment aktif, <code>pip install -r requirements.txt</code> sudah dijalankan. Panduan lengkap: <a href="00-setup.html" style="color:var(--blue)">00-setup.html</a>.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step-body">
+          <div class="step-title">Jalankan server P6</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>cd backend
+venv\Scripts\activate
+uvicorn p6_rag_pgvector:app --port 8006</pre>
+          </div>
+          <p class="step-desc">Log yang diharapkan:</p>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">log output</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>[P6] Database siap — tabel 'documents' sudah tersedia.
+[P6] llama-server siap.</pre>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="step-body">
+          <div class="step-title">Tambahkan dokumen via <code>/add-text</code></div>
+          <p class="step-desc">Kirim array teks. Setiap teks akan di-embed dan disimpan ke PostgreSQL.</p>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash — curl</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl -X POST http://127.0.0.1:8006/add-text \
+  -H "Content-Type: application/json" \
+  -d "{\"texts\":[\"Bunga mawar merah tumbuh subur di halaman depan.\",\"Kucing oren suka tidur siang di atas genteng tetangga.\"]}"</pre>
+          </div>
+          <p class="step-desc">Respons sukses: <code>{"status":"success","inserted":2}</code></p>
+        </div>
+      </li>
+      <li>
+        <div class="step-body">
+          <div class="step-title">Tanya lewat <code>/chat</code></div>
+          <p class="step-desc">Perhatikan field <code>context</code> di respons — itulah dokumen yang dipilih retriever.</p>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash — curl</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl -X POST http://127.0.0.1:8006/chat \
+  -H "Content-Type: application/json" \
+  -d "{\"message\":\"Di mana kucing oren biasa tidur?\",\"max_tokens\":96}"</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{
+  "response": "Kucing oren biasa tidur siang di atas genteng tetangga.",
+  "context":  "Kucing oren suka tidur siang di atas genteng tetangga."
+}</pre>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="step-body">
+          <div class="step-title">Restart server, buktikan data persisten</div>
+          <p class="step-desc">Hentikan server (<code>Ctrl+C</code>), jalankan lagi, lalu ulangi pertanyaan yang sama. Jawaban harus tetap ada — inilah perbedaan utama dengan P5 yang kehilangan data saat restart.</p>
+        </div>
+      </li>
+      <li>
+        <div class="step-body">
+          <div class="step-title">Cek isi tabel di pgweb</div>
+          <p class="step-desc">Buka <a href="http://localhost:8081" target="_blank" style="color:var(--blue)">http://localhost:8081</a> (pgweb UI) dan jalankan query berikut:</p>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">sql</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre><span class="kw">SELECT</span> id, <span class="fn">LEFT</span>(content, <span class="nm">60</span>) <span class="kw">AS</span> content
+<span class="kw">FROM</span> documents
+<span class="kw">ORDER BY</span> id;</pre>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 6 — ENDPOINT
+  ══════════════════════════════════════════════════════ -->
+  <section id="endpoint">
+    <h2 class="s6"><span class="sec-num">6</span>Endpoint</h2>
+
+    <h3>POST /add-text</h3>
+    <p>Menerima array teks, embed setiap teks, lalu simpan ke PostgreSQL dalam satu transaksi atomik.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>texts</code></td>
+            <td>list of string</td>
+            <td><span class="pill pill-orange">wajib</span> — teks kosong atau hanya spasi otomatis dilewati</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Respons sukses: <code>{"status": "success", "inserted": N}</code>. Jika DB gagal, semua insert di-rollback dan dikembalikan HTTP 500.</p>
+
+    <h3 style="margin-top: 32px">POST /chat</h3>
+    <p>Embed pertanyaan, ambil dokumen terdekat dari PostgreSQL, buat prompt RAG, kirim ke llama-server.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Default</th>
+            <th>Batas</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>message</code></td>
+            <td>string</td>
+            <td><span class="pill pill-orange">wajib</span></td>
+            <td>—</td>
+            <td>Pertanyaan dari user</td>
+          </tr>
+          <tr>
+            <td><code>temperature</code></td>
+            <td>float</td>
+            <td><code>0.7</code></td>
+            <td>0.0 – 2.0</td>
+            <td>Variasi jawaban; 0 = deterministik</td>
+          </tr>
+          <tr>
+            <td><code>max_tokens</code></td>
+            <td>int</td>
+            <td><code>256</code></td>
+            <td>1 – 2048</td>
+            <td>Batas panjang jawaban LLM</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Respons JSON: <code>{"response": string, "context": string}</code>. Jika tabel <code>documents</code> kosong, <code>context</code> berisi string kosong dan LLM menjawab dari pengetahuan internalnya.</p>
+
+    <h3 style="margin-top: 32px">GET /health</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Tipe</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>app</code></td>
+            <td>string</td>
+            <td>Selalu <code>"ok"</code> jika FastAPI menjawab</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_alive</code></td>
+            <td>boolean</td>
+            <td>Proses llama-server masih berjalan (belum exit)</td>
+          </tr>
+          <tr>
+            <td><code>llama_server_ready</code></td>
+            <td>boolean</td>
+            <td>Health-check saat startup berhasil — siap terima request</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 7 — ALUR KODE
+  ══════════════════════════════════════════════════════ -->
+  <section id="kode">
+    <h2 class="s7"><span class="sec-num">7</span>Alur Kode</h2>
+
+    <!-- 7.1 init_db -->
+    <h3>7.1 — <code>init_db()</code> — Urutan yang Kritis</h3>
+    <p>
+      Dipanggil saat startup via <code>lifespan()</code>. Memastikan extension pgvector aktif
+      dan tabel <code>documents</code> ada sebelum server mulai menerima request.
+      Ada mekanisme retry (5 kali, interval 2 detik) untuk menunggu Docker container siap.
+    </p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — init_db() (p6_rag_pgvector.py)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">def</span> <span class="fn">init_db</span>(max_retries: int = <span class="nm">5</span>, retry_delay: float = <span class="nm">2.0</span>) -> bool:
+    <span class="kw">for</span> attempt <span class="kw">in</span> range(<span class="nm">1</span>, max_retries + <span class="nm">1</span>):
+
+        <span class="cm"># [A] Koneksi TANPA register_vector dulu</span>
+        <span class="cm">#     (register butuh extension sudah ada di DB)</span>
+        conn = get_db_connection(register=<span class="kw">False</span>)
+        <span class="kw">if</span> conn:
+            <span class="kw">try</span>:
+                <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+                    <span class="cm"># [B] Aktifkan extension vector DAHULU — wajib urutan ini!</span>
+                    cur.execute(<span class="st">"CREATE EXTENSION IF NOT EXISTS vector"</span>)
+                conn.commit()
+
+                <span class="cm"># [C] Baru daftarkan tipe Python-nya</span>
+                <span class="cm">#     Tanpa ini psycopg2 tidak bisa serialize numpy array → vector</span>
+                register_vector(conn)
+
+                <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+                    <span class="cm"># [D] Buat tabel — idempotent (IF NOT EXISTS)</span>
+                    cur.execute(
+                        <span class="st">"CREATE TABLE IF NOT EXISTS documents "</span>
+                        <span class="st">"(id SERIAL PRIMARY KEY, "</span>   <span class="cm"># auto-increment integer</span>
+                        <span class="st">" content TEXT, "</span>
+                        <span class="st">" embedding vector(384))"</span>  <span class="cm"># ← dimensi HARUS cocok model</span>
+                    )
+                conn.commit()
+                print(<span class="st">"[P6] Database siap — tabel 'documents' sudah tersedia."</span>)
+                <span class="kw">return True</span>
+            <span class="kw">except</span> Exception <span class="kw">as</span> e:
+                conn.rollback()
+            <span class="kw">finally</span>:
+                conn.close()
+
+        <span class="kw">if</span> attempt &lt; max_retries:
+            time.sleep(retry_delay)  <span class="cm"># tunggu 2 detik sebelum retry</span>
+
+    print(<span class="st">"[P6] WARNING: Database tidak tersedia, RAG dinonaktifkan."</span>)
+    <span class="kw">return False</span></pre>
+    </div>
+
+    <div class="callout info">
+      <span class="icon">ℹ️</span>
+      <div class="body">
+        <strong>Mengapa <code>register=False</code> di awal?</strong> <code>register_vector(conn)</code>
+        membutuhkan extension <code>vector</code> sudah ada di database. Jika dipanggil sebelum
+        <code>CREATE EXTENSION</code>, psycopg2 tidak bisa menemukan tipe dan akan error.
+        Urutan yang benar: koneksi tanpa register → CREATE EXTENSION → commit → register_vector.
+      </div>
+    </div>
+
+    <!-- 7.2 POST /add-text -->
+    <h3 style="margin-top:36px">7.2 — <code>POST /add-text</code> — Indexing Dokumen</h3>
+    <p>
+      Semua insert dalam <strong>satu transaksi</strong>: jika salah satu gagal, semua di-rollback
+      sehingga tidak ada data setengah-tersimpan.
+    </p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — POST /add-text (p6_rag_pgvector.py)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># Request: {"texts": ["Kalimat 1", "Kalimat 2", "  ", ...]}</span>
+
+conn = get_db_connection()   <span class="cm"># buka koneksi + register_vector</span>
+<span class="kw">if not</span> conn:
+    <span class="kw">raise</span> HTTPException(<span class="nm">500</span>, <span class="st">"Database connection failed"</span>)
+
+inserted_count = <span class="nm">0</span>
+<span class="kw">try</span>:
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        <span class="kw">for</span> text <span class="kw">in</span> request.texts:
+
+            <span class="cm"># [1] Skip teks kosong atau hanya spasi</span>
+            <span class="kw">if not</span> text.strip():
+                <span class="kw">continue</span>
+
+            <span class="cm"># [2] Embed teks → numpy array float32[384]</span>
+            embedding = embed_model.encode(text)
+            <span class="cm"># pgvector.psycopg2 otomatis convert numpy array → tipe vector PostgreSQL</span>
+
+            <span class="cm"># [3] Simpan ke database</span>
+            cur.execute(
+                <span class="st">"INSERT INTO documents (content, embedding) VALUES (%s, %s)"</span>,
+                (text, embedding)
+            )
+            inserted_count += <span class="nm">1</span>
+
+    conn.commit()   <span class="cm"># atomik — semua tersimpan sekaligus</span>
+
+<span class="kw">except</span> Exception <span class="kw">as</span> e:
+    conn.rollback()  <span class="cm"># batalkan SEMUA jika ada satu yang gagal</span>
+    <span class="kw">raise</span> HTTPException(<span class="nm">500</span>, <span class="st">f"Database error: {str(e)}"</span>)
+<span class="kw">finally</span>:
+    conn.close()
+
+<span class="kw">return</span> {<span class="st">"status"</span>: <span class="st">"success"</span>, <span class="st">"inserted"</span>: inserted_count}</pre>
+    </div>
+
+    <!-- 7.3 POST /chat -->
+    <h3 style="margin-top:36px">7.3 — <code>POST /chat</code> — Retrieval + Generation</h3>
+    <p>
+      Embed pertanyaan user, ambil dokumen terdekat dengan cosine distance, buat prompt RAG,
+      kirim ke llama-server. Jika DB mati, <code>context</code> kosong dan LLM tetap menjawab
+      dari pengetahuan internalnya (<em>graceful degradation</em>).
+    </p>
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — POST /chat (p6_rag_pgvector.py)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># Langkah 1 — Guard: llama-server harus sudah siap</span>
+<span class="kw">if not</span> state.get(<span class="st">"ready"</span>):
+    <span class="kw">raise</span> HTTPException(<span class="nm">503</span>, <span class="st">"Model backend belum siap..."</span>)
+
+<span class="cm"># Langkah 2 — Embed pertanyaan user</span>
+embedding = embed_model.encode(request.message)
+<span class="cm"># "Di mana kucing oren biasa tidur?" → float32[384]</span>
+
+<span class="cm"># Langkah 3 — Retrieval: cari dokumen terdekat</span>
+context = <span class="st">""</span>
+conn = get_db_connection()
+<span class="kw">if</span> conn:
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        cur.execute(
+            <span class="st">"SELECT content "</span>
+            <span class="st">"FROM documents "</span>
+            <span class="st">"ORDER BY embedding <=> %s "</span>  <span class="cm"># ← cosine distance, makin kecil makin mirip</span>
+            <span class="st">"LIMIT 1"</span>,                      <span class="cm"># ← ambil 1 dokumen terdekat</span>
+            (embedding,)
+        )
+        row = cur.fetchone()
+        <span class="kw">if</span> row:
+            context = row[<span class="nm">0</span>]   <span class="cm"># string teks dokumen</span>
+    conn.close()
+<span class="cm"># Jika DB mati: context tetap "", LLM menjawab tanpa konteks</span>
+
+<span class="cm"># Langkah 4 — Buat prompt RAG</span>
+payload = {
+    <span class="st">"messages"</span>: [{
+        <span class="st">"role"</span>: <span class="st">"user"</span>,
+        <span class="st">"content"</span>: <span class="st">f"Context: {context}\n\nQuestion: {request.message}"</span>
+        <span class="cm"># Jika context="": LLM tetap bisa menjawab dari pengetahuan internalnya</span>
+    }],
+    <span class="st">"temperature"</span>: request.temperature,
+    <span class="st">"max_tokens"</span>: request.max_tokens,
+}
+
+<span class="cm"># Langkah 5 — Kirim ke llama-server (async, tidak blokir event loop)</span>
+client: httpx.AsyncClient = state[<span class="st">"client"</span>]
+resp = <span class="kw">await</span> client.post(
+    <span class="st">f"{LLAMA_BASE_URL}/v1/chat/completions"</span>,
+    json=payload
+)
+
+<span class="cm"># Langkah 6 — Parse dan kembalikan</span>
+result = resp.json()
+<span class="kw">return</span> {
+    <span class="st">"response"</span>: result[<span class="st">"choices"</span>][<span class="nm">0</span>][<span class="st">"message"</span>][<span class="st">"content"</span>],
+    <span class="st">"context"</span>: context,  <span class="cm"># untuk debugging — client bisa cek konteks yang dipakai</span>
+}</pre>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 8 — TROUBLESHOOTING
+  ══════════════════════════════════════════════════════ -->
+  <section id="troubleshooting">
+    <h2 class="s8"><span class="sec-num">8</span>Troubleshooting</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>/add-text</code> 500 "Database connection failed"</td>
+            <td>PostgreSQL container mati atau belum healthy</td>
+            <td>Jalankan <code>docker compose up -d</code>, tunggu status <code>healthy</code></td>
+          </tr>
+          <tr>
+            <td><code>context</code> selalu kosong di <code>/chat</code></td>
+            <td>Tabel <code>documents</code> masih kosong</td>
+            <td>Panggil <code>/add-text</code> terlebih dahulu untuk memasukkan dokumen</td>
+          </tr>
+          <tr>
+            <td>Jawaban tidak sesuai dokumen yang dimasukkan</td>
+            <td>Retrieval top-1 memilih dokumen kurang relevan, atau model embedding tidak cocok bahasa</td>
+            <td>Tambah dokumen lebih spesifik, naikkan <code>LIMIT</code>, atau ganti ke model multilingual</td>
+          </tr>
+          <tr>
+            <td><code>type "vector" does not exist</code></td>
+            <td>Extension pgvector belum aktif di database</td>
+            <td>Pastikan image <code>pgvector/pgvector:pg16-trixie</code> dipakai di <code>docker-compose.yml</code></td>
+          </tr>
+          <tr>
+            <td><code>/chat</code> mengembalikan HTTP 503</td>
+            <td>llama-server belum siap atau crash saat startup</td>
+            <td>Baca log di <code>backend/llama_server_p6.log</code> untuk pesan error detail</td>
+          </tr>
+          <tr>
+            <td>Retrieval sangat lambat (&gt; 1 detik) untuk data &gt; 10.000 baris</td>
+            <td>Tidak ada index vektor, pgvector melakukan brute-force scan</td>
+            <td>Tambahkan index HNSW setelah data dimasukkan (lihat Bagian 2)</td>
+          </tr>
+          <tr>
+            <td>LLM mengarang jawaban (<em>hallucinate</em>) meski dokumen relevan ada</td>
+            <td>Prompt tidak cukup tegas memerintahkan LLM untuk mengikuti konteks</td>
+            <td>Tambahkan instruksi: <em>"Gunakan HANYA informasi dari Context. Jika tidak ada, katakan 'Saya tidak tahu'."</em></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout info">
+      <span class="icon">🔍</span>
+      <div class="body">
+        <strong>Cek manual isi tabel via Docker:</strong><br>
+        <code>docker exec pgvector_db psql -U user -d mydatabase -c "SELECT id, LEFT(content,50) FROM documents;"</code>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════
+       BOTTOM NAV
+  ══════════════════════════════════════════════════════ -->
+  <nav class="page-nav">
+    <a href="P5-rag-duckdb.html">← P5-rag-duckdb.html</a>
+    <a href="P7-redis-metrics-pgvector.html">P7-redis-metrics-pgvector.html →</a>
+  </nav>
+
+</div><!-- /container -->
+
+<!-- ══════════════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════════════ -->
+<footer>
+  <div class="foot-links">
+    <a href="../index.html">Home</a>
+    <a href="00-setup.html">00 Setup</a>
+    <a href="P1-basic-llm.html">P1 Basic LLM</a>
+    <a href="P5-rag-duckdb.html">P5 RAG DuckDB</a>
+    <a href="P6-rag-pgvector.html">P6 RAG pgvector</a>
+    <a href="P7-redis-metrics-pgvector.html">P7 Redis Metrics</a>
+    <a href="../frontend/index.html">Dashboard</a>
+    <a href="https://github.com/pgvector/pgvector" target="_blank">pgvector GitHub</a>
+  </div>
+  <div>End-to-End LLM Serving — P6 RAG dengan pgvector (Persisten)</div>
+</footer>
+
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    const text = pre.innerText || pre.textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    }).catch(() => {
+      // Fallback for environments without clipboard API
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>
