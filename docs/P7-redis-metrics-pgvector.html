@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P7 — Redis Cache + Metrik Online/Offline + pgvector | LLM Serving Docs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c0c10;
+      --bg-card: #13131a;
+      --bg-hover: #18181f;
+      --border: #252530;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --muted2: #94a3b8;
+      --indigo: #6366f1;
+      --purple: #a855f7;
+      --green: #22c55e;
+      --blue: #3b82f6;
+      --orange: #f97316;
+      --red: #ef4444;
+      --yellow: #eab308;
+      --cyan: #06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    /* ── Navbar ── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(13, 13, 20, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 54px;
+    }
+    .navbar a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+      white-space: nowrap;
+    }
+    .navbar a:hover { background: var(--bg-hover); color: var(--text); }
+    .navbar .sep { color: var(--border); font-size: 18px; user-select: none; }
+    .navbar .brand {
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text);
+      margin-right: 4px;
+    }
+    .navbar-spacer { flex: 1; }
+
+    /* ── Layout ── */
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ── Header ── */
+    .page-header {
+      padding: 52px 0 40px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 48px;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+      align-items: center;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+    .badge-p7   { background: rgba(239,68,68,.18);  color: var(--red);    border: 1px solid rgba(239,68,68,.3); }
+    .badge-port { background: rgba(99,102,241,.15); color: var(--indigo); border: 1px solid rgba(99,102,241,.3); font-family: 'JetBrains Mono', monospace; }
+    .badge-docker { background: rgba(59,130,246,.15); color: var(--blue);  border: 1px solid rgba(59,130,246,.3); }
+    .badge-new  { background: rgba(34,197,94,.15);  color: var(--green);  border: 1px solid rgba(34,197,94,.3); }
+
+    .page-header h1 {
+      font-size: clamp(22px, 4vw, 32px);
+      font-weight: 700;
+      line-height: 1.25;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, var(--text) 0%, var(--muted2) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .page-header .desc {
+      color: var(--muted2);
+      font-size: 15.5px;
+      max-width: 720px;
+      line-height: 1.65;
+    }
+    .page-header .desc strong { color: var(--text); font-weight: 600; }
+
+    /* ── Sections ── */
+    section { margin-bottom: 56px; }
+
+    h2 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 20px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    h2 .sec-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    h2.s1 .sec-num { background: rgba(99,102,241,.2); color: var(--indigo); }
+    h2.s2 .sec-num { background: rgba(168,85,247,.2); color: var(--purple); }
+    h2.s3 .sec-num { background: rgba(34,197,94,.2);  color: var(--green); }
+    h2.s4 .sec-num { background: rgba(59,130,246,.2); color: var(--blue); }
+    h2.s5 .sec-num { background: rgba(249,115,22,.2); color: var(--orange); }
+    h2.s6 .sec-num { background: rgba(6,182,212,.2);  color: var(--cyan); }
+    h2.s7 .sec-num { background: rgba(234,179,8,.2);  color: var(--yellow); }
+    h2.s8 .sec-num { background: rgba(239,68,68,.2);  color: var(--red); }
+
+    h3 {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--muted2);
+      margin: 28px 0 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    p { color: var(--muted2); margin-bottom: 14px; line-height: 1.7; }
+    p strong { color: var(--text); font-weight: 600; }
+
+    /* ── Tables ── */
+    .table-wrap { overflow-x: auto; margin-bottom: 24px; border-radius: 10px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    thead tr { background: rgba(255,255,255,.03); }
+    th {
+      padding: 11px 16px;
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted2);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-hover); }
+    td strong, td code { color: var(--text); }
+    td .chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .chip-redis    { background: rgba(239,68,68,.15);  color: #f87171; }
+    .chip-pg       { background: rgba(59,130,246,.15); color: #60a5fa; }
+    .chip-llm      { background: rgba(168,85,247,.15); color: #c084fc; }
+    .chip-semantic { background: rgba(6,182,212,.15);  color: #22d3ee; }
+
+    /* ── Code blocks ── */
+    .code-wrap {
+      position: relative;
+      margin: 16px 0 24px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0e0e14;
+      overflow: hidden;
+    }
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: rgba(255,255,255,.03);
+      border-bottom: 1px solid var(--border);
+    }
+    .code-lang {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .copy-btn {
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: 'Inter', sans-serif;
+      letter-spacing: 0.03em;
+    }
+    .copy-btn:hover { background: var(--bg-hover); color: var(--text); border-color: var(--muted); }
+    .copy-btn.copied { color: var(--green); border-color: rgba(34,197,94,.4); }
+    pre {
+      overflow-x: auto;
+      padding: 18px 20px;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 13px;
+      line-height: 1.65;
+      tab-size: 4;
+    }
+    code { font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+
+    /* Syntax highlight colours (manual) */
+    .kw  { color: #c792ea; }  /* keyword */
+    .fn  { color: #82aaff; }  /* function */
+    .st  { color: #c3e88d; }  /* string */
+    .cm  { color: #546e7a; font-style: italic; } /* comment */
+    .nm  { color: #f78c6c; }  /* number */
+    .op  { color: #89ddff; }  /* operator / punctuation */
+    .cn  { color: #ffcb6b; }  /* constant / class */
+    .at  { color: #f07178; }  /* attribute */
+    .hl  { background: rgba(99,102,241,.1); display: block; border-left: 2px solid var(--indigo); padding-left: 18px; margin-left: -20px; }
+
+    /* inline code */
+    p code, li code, td code {
+      background: rgba(255,255,255,.07);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 12.5px;
+      color: var(--cyan);
+    }
+
+    /* ── ASCII diagram ── */
+    .ascii-box {
+      background: #0e0e14;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--indigo);
+      border-radius: 8px;
+      padding: 20px 24px;
+      margin: 16px 0 24px;
+      overflow-x: auto;
+    }
+    .ascii-box pre {
+      padding: 0;
+      color: var(--muted2);
+      font-size: 13px;
+    }
+    .ascii-box .hl-green  { color: var(--green); font-weight: 600; }
+    .ascii-box .hl-blue   { color: var(--blue);  font-weight: 600; }
+    .ascii-box .hl-purple { color: var(--purple);font-weight: 600; }
+    .ascii-box .hl-orange { color: var(--orange);font-weight: 600; }
+
+    /* ── Layer cards ── */
+    .layer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .layer-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      transition: border-color 0.2s;
+    }
+    .layer-card:hover { border-color: var(--muted); }
+    .layer-card .layer-icon {
+      width: 36px; height: 36px;
+      border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      margin-bottom: 12px;
+    }
+    .layer-card h4 { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .layer-card p  { font-size: 13px; color: var(--muted); margin: 0; }
+
+    .layer-1 .layer-icon { background: rgba(239,68,68,.15); }
+    .layer-2 .layer-icon { background: rgba(59,130,246,.15); }
+    .layer-3 .layer-icon { background: rgba(168,85,247,.15); }
+
+    /* ── Step list ── */
+    .steps { counter-reset: step; list-style: none; padding: 0; }
+    .steps li {
+      counter-increment: step;
+      display: flex;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .steps li::before {
+      content: counter(step);
+      display: flex; align-items: center; justify-content: center;
+      width: 30px; height: 30px;
+      flex-shrink: 0;
+      background: rgba(99,102,241,.18);
+      color: var(--indigo);
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 50%;
+      margin-top: 2px;
+    }
+    .steps li .step-body { flex: 1; min-width: 0; }
+    .steps li .step-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+    .steps li .step-desc  { color: var(--muted2); font-size: 13.5px; margin-bottom: 10px; }
+
+    /* ── Callout ── */
+    .callout {
+      display: flex;
+      gap: 14px;
+      padding: 14px 18px;
+      border-radius: 9px;
+      margin: 16px 0 24px;
+      border: 1px solid;
+    }
+    .callout.info  { background: rgba(59,130,246,.08);  border-color: rgba(59,130,246,.25);  color: #93c5fd; }
+    .callout.warn  { background: rgba(234,179,8,.08);   border-color: rgba(234,179,8,.25);   color: #fde047; }
+    .callout.tip   { background: rgba(34,197,94,.08);   border-color: rgba(34,197,94,.25);   color: #86efac; }
+    .callout.danger{ background: rgba(239,68,68,.08);   border-color: rgba(239,68,68,.25);   color: #fca5a5; }
+    .callout .icon { font-size: 18px; flex-shrink: 0; }
+    .callout .body { font-size: 13.5px; line-height: 1.6; }
+    .callout .body strong { color: var(--text); }
+
+    /* ── Metrics grid ── */
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin: 20px 0 28px;
+    }
+    .metric-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+    }
+    .metric-card .label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+    .metric-card .value { font-size: 20px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+    .metric-card .sub   { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .mc-green .value { color: var(--green); }
+    .mc-blue  .value { color: var(--blue);  }
+    .mc-purple.value { color: var(--purple);}
+    .mc-orange.value { color: var(--orange);}
+    .mc-cyan  .value { color: var(--cyan);  }
+
+    /* ── Navigation footer ── */
+    .page-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 28px 0;
+      border-top: 1px solid var(--border);
+      margin-top: 56px;
+    }
+    .page-nav a {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .page-nav a:hover { background: var(--bg-hover); color: var(--text); border-color: var(--muted); }
+    .page-nav .disabled {
+      color: var(--muted);
+      font-size: 13px;
+      font-style: italic;
+    }
+
+    /* ── Footer ── */
+    footer {
+      text-align: center;
+      padding: 32px 24px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+    footer a { color: var(--muted2); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+
+    /* ── Responsive ── */
+    @media (max-width: 640px) {
+      .container { padding: 0 16px 60px; }
+      .page-header { padding: 32px 0 28px; }
+      .page-header h1 { font-size: 22px; }
+      pre { font-size: 12px; }
+      h2 { font-size: 17px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══ NAVBAR ══════════════════════════════════════════════════ -->
+<nav class="navbar">
+  <a href="../index.html" class="brand">⚡ LLM Serving</a>
+  <span class="sep">/</span>
+  <a href="../index.html">← Home</a>
+  <span class="sep">/</span>
+  <a href="../frontend/index.html">Dashboard</a>
+  <div class="navbar-spacer"></div>
+  <a href="P6-rag-pgvector.html">P6</a>
+</nav>
+
+<div class="container">
+
+  <!-- ══ PAGE HEADER ══════════════════════════════════════════ -->
+  <header class="page-header">
+    <div class="header-badges">
+      <span class="badge badge-p7">P7</span>
+      <span class="badge badge-port">:8007</span>
+      <span class="badge badge-docker">🐳 Butuh Docker</span>
+      <span class="badge badge-new">✦ Modul Paling Lengkap</span>
+    </div>
+    <h1>Redis Cache + Metrik Online/Offline + pgvector</h1>
+    <p class="desc">
+      Modul paling lengkap dalam seri ini — menggabungkan <strong>tiga lapis cache</strong>:
+      exact-match via Redis, semantic cache via pgvector, dan LLM sebagai fallback.
+      Setiap request dicatat ke PostgreSQL untuk metrik offline, plus metrik real-time
+      dari Redis pipeline. File: <code>backend/p7_redis_metrics.py</code>.
+    </p>
+  </header>
+
+  <!-- ══ SECTION 1 — GAMBARAN UMUM ══════════════════════════ -->
+  <section id="overview">
+    <h2 class="s1"><span class="sec-num">1</span>Gambaran Umum</h2>
+
+    <p>P7 menggabungkan tiga lapis yang bekerja berurutan untuk setiap request <code>POST /chat</code>:</p>
+
+    <div class="layer-grid">
+      <div class="layer-card layer-1">
+        <div class="layer-icon">⚡</div>
+        <h4>Cache Exact-Match — Redis</h4>
+        <p>Pertanyaan identik (SHA-256 sama) langsung dijawab dari memori dalam hitungan milidetik. Tidak ada query ke database atau LLM.</p>
+      </div>
+      <div class="layer-card layer-2">
+        <div class="layer-icon">🔍</div>
+        <h4>Cache Semantik — pgvector</h4>
+        <p>Pertanyaan yang <em>maknanya mirip</em> (cosine similarity ≥ 0.85) dijawab dari cache semantik PostgreSQL. ~150ms, jauh lebih cepat dari LLM.</p>
+      </div>
+      <div class="layer-card layer-3">
+        <div class="layer-icon">🧠</div>
+        <h4>Log Permanen — PostgreSQL</h4>
+        <p>Setiap request disimpan di tabel <code>request_logs</code> sebagai dasar metrik offline, analisis, dan sistem feedback.</p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Lapis</th>
+            <th>Teknologi</th>
+            <th>Trigger</th>
+            <th>Kecepatan</th>
+            <th>Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Cache exact-match</strong></td>
+            <td><span class="chip chip-redis">Redis</span></td>
+            <td>Pertanyaan sama persis (SHA-256 cocok)</td>
+            <td>~1–60 ms</td>
+            <td><code>"redis"</code></td>
+          </tr>
+          <tr>
+            <td><strong>Cache semantik</strong></td>
+            <td><span class="chip chip-pg">pgvector</span></td>
+            <td>Makna mirip, similarity ≥ 0.85</td>
+            <td>~100–200 ms</td>
+            <td><code>"semantic"</code></td>
+          </tr>
+          <tr>
+            <td><strong>Log permanen</strong></td>
+            <td><span class="chip chip-pg">PostgreSQL</span></td>
+            <td>Setiap request (semua source)</td>
+            <td>Tulis async</td>
+            <td>Dasar metrik offline</td>
+          </tr>
+          <tr>
+            <td><strong>Fallback LLM</strong></td>
+            <td><span class="chip chip-llm">llama-server</span></td>
+            <td>Kedua cache miss</td>
+            <td>~3.000–8.000 ms</td>
+            <td><code>"llm"</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Diagram Alur Request</h3>
+
+    <div class="ascii-box">
+      <pre>
+pertanyaan masuk (POST /chat)
+   │
+   ├─► <span class="hl-green">Redis</span> GET  "p7:cache:<span class="hl-orange">SHA-256(prompt+params)</span>"
+   │       └── <span class="hl-green">ADA?</span> ──────────────────────────────► jawab  source=<span class="hl-green">"redis"</span>  (~1 ms)
+   │
+   ├─► embedding → <span class="hl-blue">pgvector</span> cosine similarity ≥ 0.85?
+   │       ├── <span class="hl-blue">YA</span>  ────────────────────────────────► jawab  source=<span class="hl-blue">"semantic"</span>  (~150 ms)
+   │       │       └─ [juga simpan ke Redis untuk hit berikutnya]
+   │       └── TIDAK
+   │
+   └─► <span class="hl-purple">llama-server</span> (LLM) — panggil model GGUF
+           └── dapat jawaban ──► INSERT pgvector + SET Redis
+                              ──► jawab  source=<span class="hl-purple">"llm"</span>  (~3.000–8.000 ms)
+
+Setiap path → INSERT request_logs (PostgreSQL) + Redis pipeline metrics
+      </pre>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 2 — KONFIGURASI ══════════════════════════════ -->
+  <section id="config">
+    <h2 class="s2"><span class="sec-num">2</span>Konfigurasi</h2>
+
+    <p>Salin <code>.env.example</code> ke <code>.env</code> lalu sesuaikan variabel berikut:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Variabel</th>
+            <th>Default / Contoh</th>
+            <th>Penjelasan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>REDIS_URL</code></td>
+            <td><code>redis://localhost:6379/0</code></td>
+            <td>Alamat Redis. <code>/0</code> = nomor database Redis ke-0</td>
+          </tr>
+          <tr>
+            <td><code>CACHE_TTL</code></td>
+            <td><code>3600</code></td>
+            <td>Masa simpan jawaban di Redis dalam detik (3600 = 1 jam). Setelah habis, kunci otomatis dihapus.</td>
+          </tr>
+          <tr>
+            <td><code>SEMANTIC_THRESHOLD</code></td>
+            <td><code>0.85</code></td>
+            <td>Ambang cosine similarity. Nilai 1.0 = persis sama, 0.85 = sangat mirip. Turunkan ke 0.80 jika terlalu ketat.</td>
+          </tr>
+          <tr>
+            <td><code>LLAMA_PORT</code></td>
+            <td><code>8087</code></td>
+            <td>Port llama-server untuk P7. Konvensi: P1=8081 … P6=8086 → <strong>P7=8087</strong>.</td>
+          </tr>
+          <tr>
+            <td><code>DB_CONFIG</code></td>
+            <td><code>dbname=mydatabase user=user ...</code></td>
+            <td>Connection string PostgreSQL untuk pgvector dan logging.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">ini — backend/.env</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># PostgreSQL (pgvector_db container)</span>
+<span class="at">DB_CONFIG</span>=<span class="st">dbname=mydatabase user=user password=password host=localhost port=5432</span>
+
+<span class="cm"># Redis (redis_cache container)</span>
+<span class="at">REDIS_URL</span>=<span class="st">redis://localhost:6379/0</span>
+<span class="at">CACHE_TTL</span>=<span class="nm">3600</span>
+
+<span class="cm"># pgvector semantic threshold</span>
+<span class="at">SEMANTIC_THRESHOLD</span>=<span class="nm">0.85</span>
+
+<span class="cm"># llama-server port untuk P7</span>
+<span class="at">LLAMA_PORT</span>=<span class="nm">8087</span>
+
+<span class="cm"># Path model GGUF</span>
+<span class="at">LLM_MODEL_GGUF</span>=<span class="st">../models/qwen2.5-0.5b-instruct-q4_k_m.gguf</span></pre>
+    </div>
+
+    <div class="callout info">
+      <span class="icon">ℹ️</span>
+      <div class="body">
+        <strong>load_dotenv</strong> hanya mengisi variabel yang belum ada di environment sistem.
+        Jika <code>LLAMA_PORT</code> di <code>.env</code> masih <code>8080</code> (nilai lama), ubah ke <code>8087</code> agar sesuai konvensi P7.
+        File <code>.env</code> sudah masuk <code>.gitignore</code> — aman dari commit.
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 3 — MENJALANKAN P7 ════════════════════════════ -->
+  <section id="running">
+    <h2 class="s3"><span class="sec-num">3</span>Menjalankan P7</h2>
+
+    <p>Pastikan Docker berjalan dan container <code>pgvector_db</code> serta <code>redis_cache</code> sudah <code>healthy</code>.</p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">bash — jalankan server</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># 1. Pastikan Docker services jalan</span>
+docker compose up -d
+docker compose ps
+
+<span class="cm"># 2. Aktifkan venv dan jalankan P7</span>
+cd backend
+venv\Scripts\activate
+<span class="fn">uvicorn</span> p7_redis_metrics:app --port <span class="nm">8007</span></pre>
+    </div>
+
+    <h3>Log Startup yang Benar</h3>
+    <p>Jika semua dependencies tersedia, Anda akan melihat tiga baris konfirmasi berurutan:</p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">log output</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="hl-green">INFO</span>:     Loading model: all-MiniLM-L6-v2
+INFO:     Uvicorn running on http://127.0.0.1:8007
+<span class="st">[P7] Redis siap.</span>
+<span class="st">[P7] Database siap — tabel 'llm_cache' &amp; 'request_logs' tersedia.</span>
+<span class="st">[P7] llama-server siap.</span></pre>
+    </div>
+
+    <div class="callout warn">
+      <span class="icon">⚠️</span>
+      <div class="body">
+        Jika muncul <strong>"Redis tidak tersedia"</strong>, app tetap berjalan tetapi tanpa cache Redis dan tanpa metrik online.
+        Jika muncul <strong>"Database tidak tersedia"</strong>, semantic cache dan logging dinonaktifkan.
+        Periksa <code>docker compose ps</code> untuk memastikan container healthy.
+      </div>
+    </div>
+
+    <h3>Cek Health Endpoint</h3>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">bash</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre>curl http://127.0.0.1:8007/health</pre>
+    </div>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">json — respons sukses</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre>{
+  <span class="at">"app"</span>: <span class="st">"ok"</span>,
+  <span class="at">"llama_server_alive"</span>: <span class="kw">true</span>,
+  <span class="at">"llama_server_ready"</span>: <span class="kw">true</span>,
+  <span class="at">"redis_connected"</span>: <span class="kw">true</span>
+}</pre>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 4 — ALUR KODE DETAIL ════════════════════════ -->
+  <section id="code">
+    <h2 class="s4"><span class="sec-num">4</span>Alur Kode Detail</h2>
+
+    <!-- 4.1 Redis Layer 1 -->
+    <h3>4.1 Cache Layer 1 — Exact Match di Redis</h3>
+    <p>
+      Setiap pertanyaan di-hash dengan SHA-256 (lowercase + trim) bersama parameter
+      <code>temperature</code> dan <code>max_tokens</code>. Hash yang sama = jawaban langsung
+      dari Redis tanpa menyentuh database atau LLM.
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — make_cache_key (p7_redis_metrics.py:119)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">def</span> <span class="fn">make_cache_key</span>(message: str, temperature: float, max_tokens: int) -> str:
+    <span class="cm"># Normalkan input sebelum hash — huruf kecil + strip</span>
+    raw = <span class="st">f"</span><span class="op">{</span>message.strip().lower()<span class="op">}</span><span class="st">|</span><span class="op">{</span>temperature<span class="op">}</span><span class="st">|</span><span class="op">{</span>max_tokens<span class="op">}</span><span class="st">"</span>
+    <span class="cm"># SHA-256 → string 64 karakter tetap, aman sebagai kunci Redis</span>
+    <span class="kw">return</span> <span class="st">"p7:cache:"</span> + hashlib.sha256(raw.encode(<span class="st">"utf-8"</span>)).hexdigest()
+
+<span class="cm"># Contoh:
+# "Apa ibu kota Indonesia?" + 0.7 + 48
+#   → "p7:cache:5a27535d8f3a9c..."
+# "Apa ibu kota indonesia?" + 0.7 + 48  ← .lower() membuat sama
+#   → kunci SAMA → cache HIT ✓</span></pre>
+    </div>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — redis GET dan SET</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># ── Baca dari Redis (Layer 1 check) ──────────────────────────</span>
+cached = redis_client.get(cache_key)   <span class="cm"># bytes atau None</span>
+<span class="kw">if</span> cached:
+    response_text = cached.decode(<span class="st">"utf-8"</span>)
+    source = <span class="st">"redis"</span>
+    <span class="cm"># llama-server TIDAK dipanggil, pgvector TIDAK di-query</span>
+
+<span class="cm"># ── Simpan ke Redis (setelah LLM atau semantic hit) ──────────</span>
+redis_client.set(
+    cache_key,         <span class="cm"># kunci SHA-256</span>
+    response_text,     <span class="cm"># nilai: string jawaban</span>
+    ex=CACHE_TTL       <span class="cm"># expiry dalam detik (default 3600 = 1 jam)</span>
+)
+<span class="cm"># SET + EX atomik: kunci tidak pernah tersimpan tanpa TTL</span></pre>
+    </div>
+
+    <!-- 4.2 pgvector Layer 2 -->
+    <h3>4.2 Cache Layer 2 — Semantic Cache di pgvector</h3>
+    <p>
+      Jika Redis miss, pertanyaan di-embed menjadi vektor 384 dimensi lalu dibandingkan
+      dengan semua entri di <code>llm_cache</code> menggunakan cosine distance.
+      Index HNSW memastikan pencarian tetap cepat meski ada banyak entri.
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — semantic_lookup (p7_redis_metrics.py:227)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">def</span> <span class="fn">semantic_lookup</span>(conn, embedding):
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        cur.execute(
+            <span class="st">"""SELECT response, 1 - (embedding <=> %s) AS similarity
+               FROM llm_cache
+               ORDER BY embedding <=> %s
+               LIMIT 1"""</span>,  <span class="cm"># HNSW index dipakai di sini</span>
+            (embedding, embedding)
+        )
+        row = cur.fetchone()
+
+    <span class="cm"># Keputusan threshold</span>
+    <span class="kw">if</span> row <span class="kw">is not</span> <span class="kw">None</span> <span class="kw">and</span> row[<span class="nm">1</span>] >= SEMANTIC_THRESHOLD:  <span class="cm"># default 0.85</span>
+        response_text = row[<span class="nm">0</span>]
+        similarity    = row[<span class="nm">1</span>]   <span class="cm"># contoh: 0.903</span>
+        source = <span class="st">"semantic"</span>
+        <span class="cm"># Simpan ke Redis agar hit berikutnya langsung dari Layer 1</span>
+        redis_set(cache_key, response_text)
+    <span class="kw">else</span>:
+        source = <span class="st">"llm"</span>  <span class="cm"># lanjut ke Layer 3</span></pre>
+    </div>
+
+    <!-- 4.3 LLM Layer 3 -->
+    <h3>4.3 Layer 3 — Panggil LLM dan Simpan ke Dua Cache</h3>
+    <p>
+      Hanya dijalankan jika kedua cache miss. Setelah mendapat jawaban dari llama-server,
+      hasilnya disimpan ke pgvector (untuk semantic cache) dan Redis (untuk exact cache).
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — insert ke pgvector + Redis setelah LLM</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># ── Panggil llama-server ──────────────────────────────────────</span>
+llm_start = time.monotonic()
+resp = <span class="kw">await</span> client.post(LLAMA_BASE_URL + <span class="st">"/v1/chat/completions"</span>, json=payload)
+response_text = resp.json()[<span class="st">"choices"</span>][<span class="nm">0</span>][<span class="st">"message"</span>][<span class="st">"content"</span>]
+latency_ms = (time.monotonic() - llm_start) * <span class="nm">1000</span>
+
+<span class="cm"># ── Simpan ke pgvector (semantic cache, INSERT INTO llm_cache) ─</span>
+insert_semantic_cache(conn, request.message, response_text, query_vector)
+
+<span class="cm"># ── Simpan ke Redis (exact cache, TTL 1 jam) ─────────────────</span>
+redis_set(cache_key, response_text)
+
+<span class="cm"># Mengapa dua tempat?
+# pgvector → query makna SERUPA di masa depan (~150ms)
+# Redis    → query PERSIS SAMA di masa depan (~1ms)</span></pre>
+    </div>
+
+    <!-- 4.4 Metrik Redis Pipeline -->
+    <h3>4.4 Metrik — Redis Pipeline</h3>
+    <p>
+      Metrik ditulis dengan <strong>pipeline</strong> sehingga empat perintah Redis dikirim
+      dalam satu round-trip, bukan empat kali. Ini mengurangi latensi pencatatan dari
+      ~4ms menjadi ~1ms.
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — record_online (p7_redis_metrics.py:144)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">def</span> <span class="fn">record_online</span>(source: str, latency_ms: float) -> <span class="kw">None</span>:
+    pipe = redis_client.pipeline()   <span class="cm"># kumpulkan perintah, kirim sekaligus</span>
+
+    pipe.hincrby(<span class="st">"p7:metrics"</span>, <span class="st">"requests_total"</span>, <span class="nm">1</span>)
+    pipe.hincrby(<span class="st">"p7:metrics"</span>, <span class="st">f"source_</span><span class="op">{</span>source<span class="op">}</span><span class="st">"</span>, <span class="nm">1</span>)
+    <span class="cm"># source_redis / source_semantic / source_llm</span>
+
+    pipe.lpush(<span class="st">"p7:latency_ms"</span>, round(latency_ms, <span class="nm">2</span>))
+    pipe.ltrim(<span class="st">"p7:latency_ms"</span>, <span class="nm">0</span>, <span class="nm">499</span>)  <span class="cm"># jaga list max 500 item (sliding window)</span>
+
+    pipe.execute()   <span class="cm"># satu round-trip ke Redis</span></pre>
+    </div>
+
+    <p>Struktur data di Redis setelah beberapa request:</p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">redis-cli — struktur data</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># HASH p7:metrics — counter agregat</span>
+HGETALL p7:metrics
+<span class="st">"requests_total"</span>  <span class="st">"42"</span>
+<span class="st">"source_redis"</span>    <span class="st">"10"</span>
+<span class="st">"source_semantic"</span> <span class="st">"8"</span>
+<span class="st">"source_llm"</span>      <span class="st">"24"</span>
+
+<span class="cm"># LIST p7:latency_ms — sliding window 500 sampel terbaru</span>
+LRANGE p7:latency_ms <span class="nm">0</span> <span class="nm">9</span>
+<span class="st">"58.2"</span>  <span class="st">"62.1"</span>  <span class="st">"143.7"</span>  <span class="st">"5821.3"</span>  <span class="st">"148.9"</span>  ...
+<span class="cm"># ← item terbaru ada di indeks 0 (LPUSH)</span></pre>
+    </div>
+
+    <!-- 4.5 Logging ke PostgreSQL -->
+    <h3>4.5 Logging ke PostgreSQL</h3>
+    <p>
+      Setiap request (dari source mana pun) dicatat ke <code>request_logs</code>.
+      Kolom <code>feedback</code> awalnya NULL, diisi kemudian via <code>POST /feedback</code>.
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">python — log_request (p7_redis_metrics.py:255)</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="kw">def</span> <span class="fn">log_request</span>(conn, prompt, response, source, similarity, latency_ms) -> int | <span class="kw">None</span>:
+    <span class="kw">with</span> conn.cursor() <span class="kw">as</span> cur:
+        cur.execute(
+            <span class="st">"""INSERT INTO request_logs
+               (prompt, response, source, similarity, latency_ms)
+               VALUES (%s, %s, %s, %s, %s)
+               RETURNING id"""</span>,
+            (prompt, response, source, similarity, latency_ms)
+        )
+        row = cur.fetchone()
+    conn.commit()
+    <span class="kw">return</span> row[<span class="nm">0</span>] <span class="kw">if</span> row <span class="kw">else</span> <span class="kw">None</span>
+
+<span class="cm"># Kolom otomatis:
+#   id         → SERIAL (auto-increment)
+#   created_at → DEFAULT now()
+#   feedback   → DEFAULT NULL (diisi via /feedback)</span></pre>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 5 — MENGUJI STEP BY STEP ══════════════════════ -->
+  <section id="testing">
+    <h2 class="s5"><span class="sec-num">5</span>Menguji Step by Step</h2>
+
+    <p>Jalankan langkah berikut berurutan di terminal (Git Bash / PowerShell / CMD).</p>
+
+    <ol class="steps">
+      <li>
+        <div class="step-body">
+          <div class="step-title">Cache Miss → Source: LLM</div>
+          <div class="step-desc">Pertanyaan baru, belum ada di cache. Dijawab llama-server. Latency ~6.000ms.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl -X POST http://127.0.0.1:8007/chat \
+  -H "Content-Type: application/json" \
+  -d "{\"message\":\"Apa ibu kota Indonesia?\",\"max_tokens\":48}"</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{
+  <span class="at">"response"</span>: <span class="st">"Ibu kota Indonesia adalah Jakarta."</span>,
+  <span class="at">"source"</span>: <span class="st">"llm"</span>,
+  <span class="at">"request_id"</span>: <span class="nm">1</span>,
+  <span class="at">"latency_ms"</span>: <span class="nm">5981.4</span>
+}</pre>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <div class="step-title">Exact Match → Source: Redis</div>
+          <div class="step-desc">Ulangi pertanyaan yang sama persis. SHA-256 cocok → jawab langsung dari Redis. Latency ~60ms.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash — perintah sama persis dengan Langkah 1</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl -X POST http://127.0.0.1:8007/chat \
+  -H "Content-Type: application/json" \
+  -d "{\"message\":\"Apa ibu kota Indonesia?\",\"max_tokens\":48}"</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{
+  <span class="at">"response"</span>: <span class="st">"Ibu kota Indonesia adalah Jakarta."</span>,
+  <span class="at">"source"</span>: <span class="st">"redis"</span>,
+  <span class="at">"request_id"</span>: <span class="nm">2</span>,
+  <span class="at">"latency_ms"</span>: <span class="nm">58.3</span>
+}</pre>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <div class="step-title">Semantic Match → Source: Semantic + Similarity</div>
+          <div class="step-desc">Pertanyaan berbeda kata tapi makna mirip. Redis miss (SHA-256 beda), tapi pgvector menemukan similarity 0.903 ≥ 0.85.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl -X POST http://127.0.0.1:8007/chat \
+  -H "Content-Type: application/json" \
+  -d "{\"message\":\"Apa ibukota Indonesia?\",\"max_tokens\":48}"</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{
+  <span class="at">"response"</span>: <span class="st">"Ibu kota Indonesia adalah Jakarta."</span>,
+  <span class="at">"source"</span>: <span class="st">"semantic"</span>,
+  <span class="at">"request_id"</span>: <span class="nm">3</span>,
+  <span class="at">"similarity"</span>: <span class="nm">0.903</span>,
+  <span class="at">"latency_ms"</span>: <span class="nm">147.8</span>
+}</pre>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <div class="step-title">Beri Feedback (Like/Dislike)</div>
+          <div class="step-desc">Gunakan <code>request_id</code> dari respons Langkah 1. Kolom <code>feedback</code> di <code>request_logs</code> akan diperbarui.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl -X POST http://127.0.0.1:8007/feedback \
+  -H "Content-Type: application/json" \
+  -d "{\"request_id\":1,\"is_like\":true}"</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{ <span class="at">"status"</span>: <span class="st">"ok"</span>, <span class="at">"request_id"</span>: <span class="nm">1</span>, <span class="at">"is_like"</span>: <span class="kw">true</span> }</pre>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <div class="step-title">Cek Metrik Online (dari Redis)</div>
+          <div class="step-desc">Metrik real-time — dihitung dari counter Redis dan sliding window latency 500 sampel terakhir.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl http://127.0.0.1:8007/metrics/online</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{
+  <span class="at">"requests_total"</span>: <span class="nm">4</span>,
+  <span class="at">"by_source"</span>: {
+    <span class="at">"redis"</span>: <span class="nm">1</span>,
+    <span class="at">"semantic"</span>: <span class="nm">1</span>,
+    <span class="at">"llm"</span>: <span class="nm">2</span>
+  },
+  <span class="at">"cache_hit_rate"</span>: <span class="nm">0.5</span>,
+  <span class="at">"latency_ms"</span>: {
+    <span class="at">"window_size"</span>: <span class="nm">4</span>,
+    <span class="at">"avg"</span>: <span class="nm">2858.6</span>,
+    <span class="at">"p50"</span>: <span class="nm">4943.68</span>,
+    <span class="at">"p95"</span>: <span class="nm">6274.7</span>
+  }
+}</pre>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <div class="step-title">Cek Metrik Offline (dari PostgreSQL)</div>
+          <div class="step-desc">Metrik historis — query agregasi dari <code>request_logs</code> untuk N hari terakhir.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>curl "http://127.0.0.1:8007/metrics/offline?days=7"</pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">json — respons</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>{
+  <span class="at">"requests_total"</span>: <span class="nm">4</span>,
+  <span class="at">"cache_hit_rate"</span>: <span class="nm">0.5</span>,
+  <span class="at">"latency_ms"</span>: {
+    <span class="at">"avg_llm"</span>: <span class="nm">5609.19</span>,
+    <span class="at">"avg_cache_hit"</span>: <span class="nm">108.01</span>,
+    <span class="at">"p95"</span>: <span class="nm">6075.05</span>
+  },
+  <span class="at">"estimated_time_saved_s"</span>: <span class="nm">11.0</span>,
+  <span class="at">"avg_semantic_similarity"</span>: <span class="nm">0.9031</span>,
+  <span class="at">"feedback"</span>: {
+    <span class="at">"rated"</span>: <span class="nm">1</span>,
+    <span class="at">"likes"</span>: <span class="nm">1</span>,
+    <span class="at">"like_ratio"</span>: <span class="nm">1.0</span>
+  },
+  <span class="at">"daily"</span>: [
+    { <span class="at">"day"</span>: <span class="st">"2026-10-29"</span>, <span class="at">"requests"</span>: <span class="nm">4</span>, <span class="at">"hit_rate"</span>: <span class="nm">0.5</span> }
+  ]
+}</pre>
+          </div>
+        </div>
+      </li>
+
+      <li>
+        <div class="step-body">
+          <div class="step-title">Cek Data Langsung di Redis dan pgweb</div>
+          <div class="step-desc">Verifikasi data tersimpan benar di kedua storage.</div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">bash — cek kunci Redis</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre><span class="cm"># Lihat semua kunci p7:*</span>
+docker exec redis_cache redis-cli --scan --pattern <span class="st">'p7:*'</span>
+
+<span class="cm"># Lihat counter metrik</span>
+docker exec redis_cache redis-cli hgetall p7:metrics
+
+<span class="cm"># Lihat 5 latency terbaru</span>
+docker exec redis_cache redis-cli lrange p7:latency_ms <span class="nm">0</span> <span class="nm">4</span></pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header">
+              <span class="code-lang">sql — cek di pgweb (localhost:8081)</span>
+              <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+            </div>
+            <pre>SELECT id, source, similarity, latency_ms, feedback
+FROM request_logs
+ORDER BY id;</pre>
+          </div>
+          <div class="callout tip">
+            <span class="icon">💡</span>
+            <div class="body">Buka <strong>http://localhost:8081</strong> untuk antarmuka pgweb — lebih mudah dari psql untuk eksplorasi tabel.</div>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ══ SECTION 6 — MEMBACA METRIK ════════════════════════════ -->
+  <section id="metrics">
+    <h2 class="s6"><span class="sec-num">6</span>Membaca Metrik</h2>
+
+    <div class="metric-grid">
+      <div class="metric-card mc-green">
+        <div class="label">Cache Hit Rate</div>
+        <div class="value">&gt; 30%</div>
+        <div class="sub">target awal FAQ berulang</div>
+      </div>
+      <div class="metric-card mc-blue">
+        <div class="label">Avg Cache Hit</div>
+        <div class="value">&lt; 200ms</div>
+        <div class="sub">jauh di bawah avg_llm</div>
+      </div>
+      <div class="metric-card mc-orange">
+        <div class="label">p95 Latency</div>
+        <div class="value">makin rendah</div>
+        <div class="sub">5% request terlambat</div>
+      </div>
+      <div class="metric-card mc-cyan">
+        <div class="label">Like Ratio</div>
+        <div class="value">&gt; 0.8</div>
+        <div class="sub">kepuasan user</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Metrik</th>
+            <th>Arti</th>
+            <th>Target Awal yang Wajar</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>cache_hit_rate</code></td>
+            <td>Persentase request yang tidak perlu memanggil LLM</td>
+            <td>&gt; 30% untuk FAQ berulang</td>
+          </tr>
+          <tr>
+            <td><code>avg_llm</code> vs <code>avg_cache_hit</code></td>
+            <td>Selisih ini adalah penghematan waktu per request</td>
+            <td>Cache hit jauh lebih kecil (10–50×)</td>
+          </tr>
+          <tr>
+            <td><code>p95</code></td>
+            <td>95% request selesai di bawah nilai ini — makin rendah makin baik</td>
+            <td>Makin rendah makin baik; turun seiring waktu</td>
+          </tr>
+          <tr>
+            <td><code>estimated_time_saved_s</code></td>
+            <td>Perkiraan total detik yang dihemat cache (vs semua dijawab LLM)</td>
+            <td>Naik seiring bertambahnya hit rate</td>
+          </tr>
+          <tr>
+            <td><code>avg_semantic_similarity</code></td>
+            <td>Rata-rata kemiripan semantic hit — terlalu dekat 1.0 berarti redundan</td>
+            <td>0.87–0.95 ideal</td>
+          </tr>
+          <tr>
+            <td><code>like_ratio</code></td>
+            <td>Proporsi jawaban yang disukai user (feedback = true)</td>
+            <td>&gt; 0.8; jika rendah saat hit rate tinggi → threshold terlalu longgar</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout warn">
+      <span class="icon">⚠️</span>
+      <div class="body">
+        Jika <strong>like_ratio rendah</strong> sementara <strong>cache_hit_rate tinggi</strong>,
+        ini tanda <code>SEMANTIC_THRESHOLD</code> terlalu longgar — jawaban lama dipakai untuk pertanyaan yang sebenarnya berbeda.
+        Naikkan threshold ke 0.88–0.90.
+      </div>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 7 — ONLINE VS OFFLINE ════════════════════════ -->
+  <section id="online-vs-offline">
+    <h2 class="s7"><span class="sec-num">7</span>Perbedaan Metrik Online vs Offline</h2>
+
+    <p>
+      P7 menyediakan dua endpoint metrik dengan karakteristik berbeda.
+      Gunakan keduanya secara komplementer.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dimensi</th>
+            <th>Online — <code>GET /metrics/online</code></th>
+            <th>Offline — <code>GET /metrics/offline</code></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Storage</strong></td>
+            <td><span class="chip chip-redis">Redis</span></td>
+            <td><span class="chip chip-pg">PostgreSQL</span></td>
+          </tr>
+          <tr>
+            <td><strong>Kecepatan</strong></td>
+            <td>~1ms — in-memory</td>
+            <td>~10–100ms — query SQL</td>
+          </tr>
+          <tr>
+            <td><strong>Retensi</strong></td>
+            <td>Sampai TTL habis atau Redis di-flush</td>
+            <td>Permanen (selama row tidak dihapus)</td>
+          </tr>
+          <tr>
+            <td><strong>Granularitas</strong></td>
+            <td>Aggregate only — counter dan sliding window latency</td>
+            <td>Per-row — bisa filter, join, GROUP BY</td>
+          </tr>
+          <tr>
+            <td><strong>Cocok untuk</strong></td>
+            <td>Dashboard real-time, monitoring liveness</td>
+            <td>Analisis tren, laporan harian, audit, debug</td>
+          </tr>
+          <tr>
+            <td><strong>Reset</strong></td>
+            <td>Otomatis jika Redis restart / <code>DEL p7:metrics</code></td>
+            <td>Harus hapus row secara eksplisit</td>
+          </tr>
+          <tr>
+            <td><strong>Feedback</strong></td>
+            <td>Tidak tersedia</td>
+            <td>Tersedia — <code>like_ratio</code>, <code>rated_count</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ SECTION 8 — TROUBLESHOOTING ══════════════════════════ -->
+  <section id="troubleshooting">
+    <h2 class="s8"><span class="sec-num">8</span>Troubleshooting</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab Umum</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>[P7] Redis tidak tersedia</code> saat startup</td>
+            <td>Container Redis belum berjalan atau crash</td>
+            <td><code>docker compose up -d</code>, cek <code>docker compose ps</code> → status harus <code>running</code></td>
+          </tr>
+          <tr>
+            <td><code>"redis_connected": false</code> di <code>/health</code></td>
+            <td>Port atau URL salah, atau Redis down setelah startup</td>
+            <td>Pastikan <code>REDIS_URL=redis://localhost:6379/0</code>; <code>docker exec redis_cache redis-cli ping</code> harus PONG</td>
+          </tr>
+          <tr>
+            <td><code>[P7] Database tidak tersedia</code></td>
+            <td>PostgreSQL belum healthy atau koneksi salah</td>
+            <td>Tunggu status <code>healthy</code> di <code>docker compose ps</code>; cek <code>DB_CONFIG</code> di <code>.env</code></td>
+          </tr>
+          <tr>
+            <td><code>extension "vector" is not available</code></td>
+            <td>Image PostgreSQL bukan pgvector, atau extension belum diaktifkan</td>
+            <td>Pastikan image <code>pgvector/pgvector:pg16-trixie</code> di <code>docker-compose.yml</code></td>
+          </tr>
+          <tr>
+            <td><code>GET /metrics/online</code> mengembalikan 503</td>
+            <td>Redis sedang tidak terhubung saat request</td>
+            <td>Jalankan Redis; metrik online tidak tersedia tanpa Redis</td>
+          </tr>
+          <tr>
+            <td>Log: <code>llama-server tidak siap</code></td>
+            <td>Model GGUF tidak ditemukan atau <code>LLAMA_PORT</code> salah</td>
+            <td>Cek folder <code>models/</code> ada file GGUF; ubah <code>LLAMA_PORT=8087</code> di <code>.env</code>; baca <code>backend/llama_server_p7.log</code></td>
+          </tr>
+          <tr>
+            <td>Port 8087 sudah dipakai</td>
+            <td>Instance P7 lain masih berjalan di background</td>
+            <td>Hentikan proses lama (<code>taskkill /F /IM python.exe</code> di Windows) atau ganti <code>LLAMA_PORT</code></td>
+          </tr>
+          <tr>
+            <td>Semua request terus <code>"source": "llm"</code></td>
+            <td>Semantic threshold terlalu tinggi atau cache kosong (<code>llm_cache</code> kosong)</td>
+            <td>Turunkan <code>SEMANTIC_THRESHOLD</code> ke 0.80; cek isi tabel: <code>SELECT COUNT(*) FROM llm_cache;</code></td>
+          </tr>
+          <tr>
+            <td>Ingin reset metrik online</td>
+            <td>Perlu mulai ulang perhitungan dari nol</td>
+            <td><code>docker exec redis_cache redis-cli del p7:metrics p7:latency_ms</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Perintah Debug Cepat</h3>
+
+    <div class="code-wrap">
+      <div class="code-header">
+        <span class="code-lang">bash — diagnosa umum</span>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <pre><span class="cm"># Status semua container</span>
+docker compose ps
+
+<span class="cm"># Test Redis langsung</span>
+docker exec redis_cache redis-cli ping                    <span class="cm"># → PONG</span>
+docker exec redis_cache redis-cli hgetall p7:metrics      <span class="cm"># → counter</span>
+
+<span class="cm"># Test pgvector extension</span>
+docker exec pgvector_db psql -U user -d mydatabase \
+  -c "SELECT extversion FROM pg_extension WHERE extname='vector';"
+
+<span class="cm"># Lihat log startup P7</span>
+cat backend/llama_server_p7.log
+
+<span class="cm"># Hitung entri cache semantik</span>
+docker exec pgvector_db psql -U user -d mydatabase \
+  -c "SELECT COUNT(*) FROM llm_cache;"</pre>
+    </div>
+  </section>
+
+  <!-- ══ PAGE NAVIGATION ══════════════════════════════════════ -->
+  <nav class="page-nav">
+    <a href="P6-rag-pgvector.html">← P6 — RAG with pgvector</a>
+    <span class="disabled">P8 belum tersedia →</span>
+  </nav>
+
+</div><!-- /container -->
+
+<!-- ══ FOOTER ═══════════════════════════════════════════════ -->
+<footer>
+  <p>End-to-End LLM Serving — Dokumentasi P7 &nbsp;·&nbsp; <a href="../index.html">Home</a> &nbsp;·&nbsp; <a href="../frontend/index.html">Dashboard</a></p>
+</footer>
+
+<!-- ══ COPY BUTTON SCRIPT ════════════════════════════════════ -->
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    const text = pre.innerText || pre.textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.textContent = '✓ Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 2000);
+    }).catch(() => {
+      btn.textContent = 'Error';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P5 — RAG dengan DuckDB | End-to-End LLM Serving</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:      #0c0c10;
+      --bg-card: #13131a;
+      --bg-hover:#18181f;
+      --border:  #252530;
+      --text:    #e2e8f0;
+      --muted:   #64748b;
+      --muted2:  #94a3b8;
+      --indigo:  #6366f1;
+      --purple:  #a855f7;
+      --green:   #22c55e;
+      --blue:    #3b82f6;
+      --orange:  #f97316;
+      --red:     #ef4444;
+      --yellow:  #eab308;
+      --cyan:    #06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
+
+    a { text-decoration: none; color: inherit; }
+
+    /* ═══ NAVBAR ═══ */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(12,12,16,.92);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 32px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: .9rem;
+      letter-spacing: -.2px;
+      color: var(--text);
+    }
+    .nav-brand .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--green), #16a34a);
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      gap: 20px;
+      list-style: none;
+      align-items: center;
+    }
+    .nav-links a {
+      font-size: .82rem;
+      color: var(--muted2);
+      transition: color .15s;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-links .nav-cta {
+      color: #86efac;
+      font-weight: 600;
+      background: rgba(34,197,94,.08);
+      border: 1px solid rgba(34,197,94,.22);
+      padding: 4px 12px;
+      border-radius: 6px;
+      transition: background .15s;
+    }
+    .nav-links .nav-cta:hover { background: rgba(34,197,94,.15); color: #86efac; }
+
+    /* ═══ HEADER ═══ */
+    .page-header {
+      position: relative;
+      padding: 64px 32px 56px;
+      max-width: 900px;
+      margin: 0 auto;
+      overflow: hidden;
+    }
+    .page-header::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 60% 60% at 20% 0%, rgba(34,197,94,.12) 0%, transparent 65%),
+        radial-gradient(ellipse 40% 40% at 80% 10%, rgba(99,102,241,.08) 0%, transparent 65%);
+      pointer-events: none;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .4px;
+      text-transform: uppercase;
+      padding: 4px 11px;
+      border-radius: 20px;
+      border: 1px solid;
+    }
+    .badge-green { color: #86efac; border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.1); }
+    .badge-indigo { color: #a5b4fc; border-color: rgba(99,102,241,.35); background: rgba(99,102,241,.1); }
+    .badge-mono {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .75rem;
+      color: var(--muted2);
+      border-color: var(--border);
+      background: rgba(255,255,255,.03);
+      text-transform: none;
+      letter-spacing: 0;
+      font-weight: 500;
+    }
+    .page-header h1 {
+      font-size: clamp(1.8rem, 4vw, 2.8rem);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -.4px;
+      background: linear-gradient(135deg, #fff 20%, #bbf7d0 60%, var(--green) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 16px;
+    }
+    .page-header p {
+      color: var(--muted2);
+      font-size: 1rem;
+      max-width: 600px;
+      line-height: 1.75;
+    }
+
+    /* ═══ CONTENT WRAPPER ═══ */
+    .content {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 0 32px 80px;
+    }
+
+    /* ═══ SECTION ═══ */
+    .sec {
+      margin-bottom: 64px;
+    }
+    .sec-num {
+      font-size: .68rem;
+      font-weight: 700;
+      letter-spacing: .8px;
+      text-transform: uppercase;
+      color: var(--green);
+      margin-bottom: 6px;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .sec > h2 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sec > p, .sec-body > p {
+      color: var(--muted2);
+      font-size: .9rem;
+      line-height: 1.75;
+      margin-bottom: 14px;
+    }
+
+    /* ═══ SUBSECTION ═══ */
+    .subsec {
+      margin-top: 36px;
+      margin-bottom: 28px;
+    }
+    .subsec > h3 {
+      font-size: 1rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .subsec > h3 .sub-num {
+      font-size: .7rem;
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--muted);
+      background: rgba(255,255,255,.04);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .subsec > p {
+      color: var(--muted2);
+      font-size: .88rem;
+      line-height: 1.75;
+      margin-bottom: 12px;
+    }
+
+    /* ═══ CODE BLOCK ═══ */
+    .code-wrap {
+      position: relative;
+      margin: 14px 0;
+    }
+    .code-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0a0a0e;
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 9px 9px 0 0;
+      padding: 7px 14px;
+    }
+    .code-label span {
+      font-size: .68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: .68rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(255,255,255,.04);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: color .15s, background .15s;
+      font-family: 'Inter', sans-serif;
+    }
+    .copy-btn:hover { color: var(--text); background: rgba(255,255,255,.08); }
+    .copy-btn.copied { color: var(--green); border-color: rgba(34,197,94,.35); }
+    pre {
+      background: #0a0a0e;
+      border: 1px solid var(--border);
+      border-radius: 0 0 9px 9px;
+      padding: 18px 20px;
+      overflow-x: auto;
+      margin: 0;
+    }
+    pre code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .82rem;
+      line-height: 1.65;
+      color: var(--text);
+      background: none;
+      padding: 0;
+      border-radius: 0;
+    }
+    /* no label variant */
+    .code-wrap.no-label pre {
+      border-radius: 9px;
+    }
+
+    /* inline code */
+    :not(pre) > code {
+      font-family: 'JetBrains Mono', monospace;
+      background: rgba(99,102,241,.12);
+      color: #a5b4fc;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: .82em;
+    }
+
+    /* ═══ ASCII DIAGRAM ═══ */
+    .diagram-box {
+      background: #0a0a0e;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--green);
+      border-radius: 9px;
+      padding: 20px 24px;
+      margin: 16px 0;
+      overflow-x: auto;
+    }
+    .diagram-box pre {
+      background: none;
+      border: none;
+      border-radius: 0;
+      padding: 0;
+      margin: 0;
+      color: #86efac;
+      font-size: .82rem;
+    }
+
+    /* ═══ TABLE ═══ */
+    .tbl-wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .84rem;
+    }
+    thead tr {
+      background: rgba(255,255,255,.03);
+    }
+    th {
+      text-align: left;
+      padding: 10px 16px;
+      font-size: .72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .5px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 16px;
+      border-bottom: 1px solid rgba(37,37,48,.7);
+      color: var(--muted2);
+      vertical-align: top;
+      line-height: 1.6;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,.018); }
+    td strong, td b { color: var(--text); font-weight: 600; }
+    td:first-child { color: var(--text); }
+    .tbl-mono td { font-family: 'JetBrains Mono', monospace; font-size: .8rem; }
+
+    /* ═══ INFO / CALLOUT ═══ */
+    .callout {
+      display: flex;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: 9px;
+      border: 1px solid;
+      margin: 14px 0;
+      font-size: .86rem;
+      line-height: 1.65;
+    }
+    .callout-icon { font-size: 1rem; flex-shrink: 0; margin-top: 1px; }
+    .callout.info    { background: rgba(99,102,241,.07); border-color: rgba(99,102,241,.25); color: #c7d2fe; }
+    .callout.green   { background: rgba(34,197,94,.07);  border-color: rgba(34,197,94,.25);  color: #bbf7d0; }
+    .callout.warning { background: rgba(249,115,22,.07); border-color: rgba(249,115,22,.25); color: #fed7aa; }
+
+    /* ═══ STEP BLOCKS ═══ */
+    .steps { display: flex; flex-direction: column; gap: 0; }
+    .step {
+      display: flex;
+      gap: 16px;
+      padding: 18px 0;
+      border-bottom: 1px solid rgba(37,37,48,.7);
+    }
+    .step:last-child { border-bottom: none; }
+    .step-num {
+      width: 28px; height: 28px; min-width: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--green), #16a34a);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: .75rem;
+      font-weight: 700;
+      color: #fff;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+    .step h5 { font-size: .9rem; font-weight: 600; margin-bottom: 6px; }
+    .step p  { font-size: .84rem; color: var(--muted2); line-height: 1.65; margin-bottom: 8px; }
+    .step p:last-child { margin-bottom: 0; }
+
+    /* ═══ LIMITATION LIST ═══ */
+    .limit-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .limit-item {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px 16px;
+      font-size: .86rem;
+      color: var(--muted2);
+      line-height: 1.65;
+    }
+    .limit-item .limit-icon { font-size: 1rem; flex-shrink: 0; margin-top: 1px; }
+
+    /* ═══ PAGE NAV ═══ */
+    .page-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 28px 0 0;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .page-nav a {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: .84rem;
+      font-weight: 600;
+      color: var(--muted2);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 8px;
+      transition: color .15s, border-color .15s, background .15s;
+    }
+    .page-nav a:hover {
+      color: var(--text);
+      border-color: rgba(34,197,94,.4);
+      background: var(--bg-hover);
+    }
+
+    /* ═══ FOOTER ═══ */
+    footer {
+      border-top: 1px solid rgba(37,37,48,.7);
+      padding: 28px 32px;
+      text-align: center;
+      color: var(--muted);
+      font-size: .78rem;
+    }
+    footer a { color: var(--muted); transition: color .15s; }
+    footer a:hover { color: var(--muted2); }
+    footer .foot-links { display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; margin-bottom: 8px; }
+
+    /* ═══ SYNTAX HIGHLIGHT (manual) ═══ */
+    .kw   { color: #c792ea; }  /* keyword */
+    .str  { color: #c3e88d; }  /* string */
+    .cm   { color: #546e7a; font-style: italic; }  /* comment */
+    .fn   { color: #82aaff; }  /* function */
+    .num  { color: #f78c6c; }  /* number */
+    .var  { color: #eeffff; }  /* variable */
+    .op   { color: #89ddff; }  /* operator / punctuation */
+    .sh-k { color: #89ddff; }  /* shell keyword */
+    .sh-s { color: #c3e88d; }  /* shell string */
+    .sh-c { color: #546e7a; font-style: italic; }  /* shell comment */
+    .sh-p { color: #a5b4fc; }  /* shell prompt / flag */
+    .json-k { color: #82aaff; }   /* json key */
+    .json-v { color: #c3e88d; }   /* json string value */
+    .json-n { color: #f78c6c; }   /* json number */
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ═══ RESPONSIVE ═══ */
+    @media (max-width: 640px) {
+      nav { padding: 0 16px; }
+      .page-header { padding: 44px 16px 40px; }
+      .content { padding: 0 16px 60px; }
+      .nav-links .hide-sm { display: none; }
+      .page-nav { gap: 10px; }
+      .page-nav a { font-size: .78rem; padding: 8px 12px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══ NAVBAR ═══ -->
+<nav>
+  <a href="../index.html" class="nav-brand">
+    <div class="dot"></div>
+    ← Home
+  </a>
+  <ul class="nav-links">
+    <li class="hide-sm"><a href="#tujuan">Tujuan</a></li>
+    <li class="hide-sm"><a href="#langkah">Langkah</a></li>
+    <li class="hide-sm"><a href="#endpoint">Endpoint</a></li>
+    <li class="hide-sm"><a href="#kode">Alur Kode</a></li>
+    <li class="hide-sm"><a href="#perbandingan">P5 vs P6</a></li>
+    <li><a href="../frontend/index.html" class="nav-cta">↗ Dashboard</a></li>
+  </ul>
+</nav>
+
+<!-- ═══ PAGE HEADER ═══ -->
+<header class="page-header">
+  <div class="header-badges">
+    <span class="badge badge-green">P5</span>
+    <span class="badge badge-mono">:8005</span>
+    <span class="badge badge-green">
+      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      Tanpa Docker
+    </span>
+  </div>
+  <h1>RAG dengan DuckDB</h1>
+  <p>
+    Retrieval-Augmented Generation in-process tanpa server tambahan.
+    DuckDB menyimpan dokumen dan embedding-nya, lalu mencari dokumen terdekat
+    dengan fungsi <code>array_cosine_similarity</code> — satu library,
+    zero infrastructure overhead.
+  </p>
+</header>
+
+<!-- ═══ CONTENT ═══ -->
+<main class="content">
+
+  <!-- ══════════════════════════════════════════
+       SECTION 1 — TUJUAN
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="tujuan">
+    <div class="sec-num">Section 01</div>
+    <h2>Tujuan</h2>
+
+    <p>
+      <strong>RAG</strong> (Retrieval-Augmented Generation) berarti: sebelum LLM menjawab, sistem
+      <strong>mencari dokumen relevan</strong> terlebih dahulu dan menyertakannya sebagai konteks.
+      P5 menyimpan dokumen beserta embedding-nya di <strong>DuckDB</strong> — database analitik
+      tertanam (<em>in-process</em>) yang tidak membutuhkan server terpisah.
+    </p>
+    <p>
+      Pencarian dilakukan dengan fungsi <code>array_cosine_similarity</code> bawaan DuckDB.
+      Hasilnya adalah dokumen paling relevan yang langsung disertakan ke dalam prompt sebelum
+      dikirim ke <code>llama-server</code>.
+    </p>
+
+    <div class="diagram-box">
+      <pre>startup:  DOCUMENTS ──embed──► tabel DuckDB documents (id, content, embedding FLOAT[384])
+
+/chat:    message ──embed──► array_cosine_similarity, ORDER BY DESC, LIMIT 1
+                                                       │
+                                  prompt "Context: ... Question: ..." ──► llama-server ──► jawaban</pre>
+    </div>
+
+    <div class="callout green">
+      <span class="callout-icon">✅</span>
+      <span>
+        Karena DuckDB berjalan <em>in-process</em>, tidak ada daemon, port, atau container
+        yang perlu disiapkan. Cukup <code>pip install duckdb</code> dan semuanya berjalan
+        di dalam proses FastAPI yang sama.
+      </span>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 2 — LANGKAH MENJALANKAN
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="langkah">
+    <div class="sec-num">Section 02</div>
+    <h2>Langkah Menjalankan</h2>
+
+    <div class="steps">
+
+      <!-- Step 1 -->
+      <div class="step">
+        <div class="step-num">1</div>
+        <div>
+          <h5>Prasyarat — setup umum selesai</h5>
+          <p>Virtual environment aktif, <code>pip install -r requirements.txt</code> sudah dijalankan.
+          Panduan lengkap: <code>docs/00-setup.md</code>. P5 <strong>tidak</strong> membutuhkan Docker.</p>
+        </div>
+      </div>
+
+      <!-- Step 2 -->
+      <div class="step">
+        <div class="step-num">2</div>
+        <div>
+          <h5>Jalankan server</h5>
+          <div class="code-wrap">
+            <div class="code-label">
+              <span>bash</span>
+              <button class="copy-btn" onclick="copyCode(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <pre><code><span class="sh-k">cd</span> backend
+venv\Scripts\activate
+<span class="sh-k">uvicorn</span> p5_rag_duckdb:app --port 8005</code></pre>
+          </div>
+          <p>Log yang diharapkan:</p>
+          <div class="code-wrap no-label">
+            <pre><code>[P5] DuckDB siap (4 dokumen, sumber: :memory:).
+[P5] llama-server siap.</code></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="step">
+        <div class="step-num">3</div>
+        <div>
+          <h5>Tanyakan sesuatu yang ada di dokumen</h5>
+          <div class="code-wrap">
+            <div class="code-label">
+              <span>bash — curl</span>
+              <button class="copy-btn" onclick="copyCode(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <pre><code>curl -X POST http://127.0.0.1:8005/chat \
+  -H <span class="str">"Content-Type: application/json"</span> \
+  -d <span class="str">"{\"message\":\"What is the capital of Indonesia?\",\"max_tokens\":64}"</span></code></pre>
+          </div>
+          <p>Contoh respons:</p>
+          <div class="code-wrap">
+            <div class="code-label">
+              <span>json — response</span>
+              <button class="copy-btn" onclick="copyCode(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <pre><code>{
+  <span class="json-k">"response"</span>: <span class="json-v">"The capital of Indonesia is Jakarta."</span>,
+  <span class="json-k">"context"</span>:  <span class="json-v">"The capital of Indonesia is Jakarta."</span>,
+  <span class="json-k">"similarity"</span>: <span class="json-n">0.8721...</span>
+}</code></pre>
+          </div>
+          <p>
+            <code>context</code> adalah dokumen yang dipilih retriever.
+            <code>similarity</code> adalah cosine similarity antara pertanyaan dan dokumen
+            (1.0 = arah vektor identik).
+          </p>
+        </div>
+      </div>
+
+      <!-- Step 4 -->
+      <div class="step">
+        <div class="step-num">4</div>
+        <div>
+          <h5>Tanyakan sesuatu yang tidak ada di dokumen</h5>
+          <div class="code-wrap">
+            <div class="code-label">
+              <span>bash — curl</span>
+              <button class="copy-btn" onclick="copyCode(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <pre><code>curl -X POST http://127.0.0.1:8005/chat \
+  -H <span class="str">"Content-Type: application/json"</span> \
+  -d <span class="str">"{\"message\":\"Berapa harga bensin hari ini?\",\"max_tokens\":64}"</span></code></pre>
+          </div>
+          <p>
+            Retriever <strong>tetap</strong> mengembalikan salah satu dari 4 dokumen karena
+            selalu memilih yang paling mirip. Perhatikan nilai <code>similarity</code> — biasanya
+            jauh lebih rendah. Lihat Bagian 6 (Batasan) untuk konteks lebih lanjut.
+          </p>
+        </div>
+      </div>
+
+      <!-- Step 5 -->
+      <div class="step">
+        <div class="step-num">5</div>
+        <div>
+          <h5>Simpan dokumen secara permanen (opsional)</h5>
+          <p>Set environment variable <code>DUCKDB_PATH</code> ke path file database:</p>
+          <div class="code-wrap">
+            <div class="code-label">
+              <span>powershell</span>
+              <button class="copy-btn" onclick="copyCode(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <pre><code>$env:DUCKDB_PATH=<span class="str">"data\p5.duckdb"</span>
+uvicorn p5_rag_duckdb:app --port 8005</code></pre>
+          </div>
+          <p>Dokumen akan tetap ada setelah server berhenti dan restart.</p>
+        </div>
+      </div>
+
+      <!-- Step 6 -->
+      <div class="step">
+        <div class="step-num">6</div>
+        <div>
+          <h5>Ganti dokumen</h5>
+          <p>
+            Edit list <code>DOCUMENTS</code> di <code>p5_rag_duckdb.py</code>.
+            Dokumen baru dimasukkan hanya jika tabel <code>documents</code> masih kosong.
+            Jika memakai file DuckDB, hapus file lama terlebih dahulu lalu restart.
+          </p>
+          <div class="code-wrap">
+            <div class="code-label">
+              <span>bash — reset file duckdb</span>
+              <button class="copy-btn" onclick="copyCode(this)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <pre><code><span class="sh-c"># Windows</span>
+del backend\data\p5.duckdb
+
+<span class="sh-c"># Linux / macOS</span>
+rm backend/data/p5.duckdb
+
+<span class="sh-c"># Lalu restart server — dokumen baru akan dimasukkan</span>
+uvicorn p5_rag_duckdb:app --port 8005</code></pre>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /steps -->
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 3 — ENDPOINT
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="endpoint">
+    <div class="sec-num">Section 03</div>
+    <h2>Endpoint</h2>
+
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">3.1</span>
+        POST /chat
+      </h3>
+      <p>Endpoint utama untuk bertanya. Menerima pesan, menjalankan retrieval DuckDB, lalu meneruskan ke llama-server.</p>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Tipe</th>
+              <th>Default</th>
+              <th>Batas</th>
+              <th>Keterangan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>message</code></td>
+              <td>string</td>
+              <td><em>wajib</em></td>
+              <td>—</td>
+              <td>Pertanyaan atau pesan dari user</td>
+            </tr>
+            <tr>
+              <td><code>temperature</code></td>
+              <td>float</td>
+              <td><code>0.7</code></td>
+              <td>0.0 – 2.0</td>
+              <td>Variasi jawaban; 0 = deterministik</td>
+            </tr>
+            <tr>
+              <td><code>max_tokens</code></td>
+              <td>int</td>
+              <td><code>256</code></td>
+              <td>1 – 2048</td>
+              <td>Batas panjang jawaban LLM</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p style="margin-top:14px">Respons JSON:</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Tipe</th>
+              <th>Keterangan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>response</code></td>
+              <td>string</td>
+              <td>Jawaban dari LLM</td>
+            </tr>
+            <tr>
+              <td><code>context</code></td>
+              <td>string</td>
+              <td>Dokumen yang dipilih retriever (transparan ke client)</td>
+            </tr>
+            <tr>
+              <td><code>similarity</code></td>
+              <td>float | null</td>
+              <td>Cosine similarity dokumen vs query. <code>null</code> jika tabel kosong</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">3.2</span>
+        GET /health
+      </h3>
+      <p>Mengecek status aplikasi dan llama-server.</p>
+      <div class="code-wrap">
+        <div class="code-label">
+          <span>json — contoh respons</span>
+          <button class="copy-btn" onclick="copyCode(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <pre><code>{
+  <span class="json-k">"app"</span>: <span class="json-v">"ok"</span>,
+  <span class="json-k">"llama_server_alive"</span>: <span class="kw">true</span>,
+  <span class="json-k">"llama_server_ready"</span>: <span class="kw">true</span>
+}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 4 — ALUR KODE
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="kode">
+    <div class="sec-num">Section 04</div>
+    <h2>Alur Kode</h2>
+
+    <!-- 4.1 -->
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">4.1</span>
+        Startup — Inisialisasi DuckDB &amp; Embed Dokumen
+      </h3>
+      <p>
+        Saat startup, <code>lifespan()</code> memanggil <code>init_duckdb()</code> yang membuat
+        tabel <code>documents</code> dan mengisi embedding jika tabel masih kosong.
+      </p>
+
+      <p>List <code>DOCUMENTS</code> bawaan (4 dokumen):</p>
+      <div class="code-wrap">
+        <div class="code-label">
+          <span>python — p5_rag_duckdb.py</span>
+          <button class="copy-btn" onclick="copyCode(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <pre><code>DOCUMENTS = [
+    <span class="str">"The capital of Indonesia is Jakarta."</span>,
+    <span class="str">"Saka-NLP is for Indonesian text optimization."</span>,
+    <span class="str">"DuckDB is an in-process analytical database with vector functions."</span>,
+    <span class="str">"Qwen2.5 is a large language model by Alibaba."</span>,
+]
+<span class="cm"># 4 dokumen ini di-embed saat startup jika tabel masih kosong.</span>
+<span class="cm"># Setiap dokumen menjadi satu baris: (id, content, embedding FLOAT[384])</span></code></pre>
+      </div>
+
+      <p>Proses inisialisasi dan bulk-insert:</p>
+      <div class="code-wrap">
+        <div class="code-label">
+          <span>python — init_duckdb()</span>
+          <button class="copy-btn" onclick="copyCode(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <pre><code>con = duckdb.connect(DUCKDB_PATH)   <span class="cm"># ":memory:" atau path file</span>
+
+con.execute(
+    <span class="str">f"CREATE TABLE IF NOT EXISTS documents "</span>
+    <span class="str">f"(id INTEGER PRIMARY KEY, content TEXT, embedding FLOAT[{EMBED_DIM}])"</span>
+)
+
+<span class="kw">if</span> con.execute(<span class="str">"SELECT COUNT(*) FROM documents"</span>).fetchone()[<span class="num">0</span>] == <span class="num">0</span>:
+    embeddings = embed_model.encode(DOCUMENTS)   <span class="cm"># encode semua sekaligus</span>
+    rows = [
+        (i, text, emb.tolist())
+        <span class="kw">for</span> i, (text, emb) <span class="kw">in</span> enumerate(zip(DOCUMENTS, embeddings), start=<span class="num">1</span>)
+    ]
+    con.executemany(<span class="str">"INSERT INTO documents VALUES (?, ?, ?)"</span>, rows)
+    <span class="cm"># executemany: lebih efisien daripada INSERT satu per satu</span></code></pre>
+      </div>
+    </div>
+
+    <!-- 4.2 -->
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">4.2</span>
+        Alur /chat — 6 Langkah
+      </h3>
+      <div class="code-wrap">
+        <div class="code-label">
+          <span>python — endpoint /chat</span>
+          <button class="copy-btn" onclick="copyCode(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <pre><code><span class="cm"># Langkah 1 — Embed pertanyaan user</span>
+query_embedding = embed_model.encode(request.message).tolist()
+<span class="cm"># "What is the capital of Indonesia?" → [0.021, -0.134, 0.087, ...] (384 angka)</span>
+
+<span class="cm"># Langkah 2 — Cari dokumen paling mirip di DuckDB</span>
+row = db.execute(
+    <span class="str">f"SELECT content, array_cosine_similarity(embedding, CAST(? AS FLOAT[{EMBED_DIM}])) AS similarity "</span>
+    <span class="str">"FROM documents ORDER BY similarity DESC LIMIT 1"</span>,
+    [query_embedding],
+).fetchone()
+<span class="cm"># row = ("The capital of Indonesia is Jakarta.", 0.872)</span>
+
+<span class="cm"># Langkah 3 — Ambil konteks dan nilai similarity</span>
+context, similarity = (row[<span class="num">0</span>], float(row[<span class="num">1</span>])) <span class="kw">if</span> row <span class="kw">else</span> (<span class="str">""</span>, <span class="kw">None</span>)
+
+<span class="cm"># Langkah 4 — Buat prompt RAG</span>
+payload = {
+    <span class="str">"messages"</span>: [{
+        <span class="str">"role"</span>: <span class="str">"user"</span>,
+        <span class="str">"content"</span>: <span class="str">f"Context: {context}\n\nQuestion: {request.message}"</span>
+        <span class="cm"># Format yang dikirim ke LLM:</span>
+        <span class="cm"># "Context: The capital of Indonesia is Jakarta.</span>
+        <span class="cm">#</span>
+        <span class="cm">#  Question: What is the capital of Indonesia?"</span>
+    }],
+    <span class="str">"temperature"</span>: request.temperature,
+    <span class="str">"max_tokens"</span>: request.max_tokens,
+}
+
+<span class="cm"># Langkah 5 — Kirim ke llama-server</span>
+resp = <span class="kw">await</span> client.post(f<span class="str">"{LLAMA_BASE_URL}/v1/chat/completions"</span>, json=payload)
+result = resp.json()
+
+<span class="cm"># Langkah 6 — Kembalikan jawaban beserta konteks yang dipakai</span>
+<span class="kw">return</span> {
+    <span class="str">"response"</span>:   result[<span class="str">"choices"</span>][<span class="num">0</span>][<span class="str">"message"</span>][<span class="str">"content"</span>],
+    <span class="str">"context"</span>:    context,     <span class="cm"># ← transparan: client bisa lihat konteks</span>
+    <span class="str">"similarity"</span>: similarity,  <span class="cm"># ← seberapa mirip query dengan dokumen</span>
+}</code></pre>
+      </div>
+    </div>
+
+    <!-- 4.3 -->
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">4.3</span>
+        DuckDB <code>array_cosine_similarity</code> vs pgvector <code>&lt;=&gt;</code>
+      </h3>
+      <p>
+        Dua fungsi berbeda, semantik berbeda — perhatikan arah sort yang berlawanan.
+      </p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th>DuckDB (<code>array_cosine_similarity</code>)</th>
+              <th>pgvector (<code>&lt;=&gt;</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Nilai</td>
+              <td><strong>1.0 = identik</strong>, makin kecil makin jauh</td>
+              <td><strong>0.0 = identik</strong>, makin besar makin jauh</td>
+            </tr>
+            <tr>
+              <td>Sort optimal</td>
+              <td><code>ORDER BY … DESC</code> — terbesar = terbaik</td>
+              <td><code>ORDER BY … ASC</code> — terkecil = terbaik</td>
+            </tr>
+            <tr>
+              <td>Sintaks fungsi</td>
+              <td><code>array_cosine_similarity(a, b)</code></td>
+              <td><code>a &lt;=&gt; b</code></td>
+            </tr>
+            <tr>
+              <td>Cast parameter</td>
+              <td><code>CAST(? AS FLOAT[384])</code></td>
+              <td><code>%s</code> (register_vector sudah handle)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 4.4 -->
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">4.4</span>
+        Mode Penyimpanan — Memory vs File
+      </h3>
+      <div class="code-wrap">
+        <div class="code-label">
+          <span>python — konfigurasi DUCKDB_PATH</span>
+          <button class="copy-btn" onclick="copyCode(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <pre><code>DUCKDB_PATH = os.environ.get(<span class="str">"DUCKDB_PATH"</span>, <span class="str">":memory:"</span>)
+con = duckdb.connect(DUCKDB_PATH)</code></pre>
+      </div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>DUCKDB_PATH</th>
+              <th>Perilaku</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>:memory:</code> (default)</td>
+              <td>Database hilang saat server berhenti. Dokumen di-embed ulang setiap startup.</td>
+            </tr>
+            <tr>
+              <td><code>data/p5.duckdb</code></td>
+              <td>Persisten seperti PostgreSQL. Dokumen tidak di-embed ulang jika tabel sudah berisi data.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warning">
+        <span class="callout-icon">⚠️</span>
+        <span>
+          Setelah mengedit list <code>DOCUMENTS</code>, jika memakai file DuckDB, hapus
+          file tersebut dahulu — dokumen baru hanya dimasukkan saat tabel masih kosong.
+        </span>
+      </div>
+    </div>
+
+    <!-- 4.5 -->
+    <div class="subsec">
+      <h3>
+        <span class="sub-num">4.5</span>
+        Shutdown
+      </h3>
+      <div class="code-wrap">
+        <div class="code-label">
+          <span>python — lifespan (setelah yield)</span>
+          <button class="copy-btn" onclick="copyCode(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy
+          </button>
+        </div>
+        <pre><code>con.close()   <span class="cm"># tutup koneksi DuckDB dengan benar</span>
+              <span class="cm"># penting untuk mode file — melepas lock file DuckDB</span></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 5 — P5 vs P6
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="perbandingan">
+    <div class="sec-num">Section 05</div>
+    <h2>Perbandingan P5 vs P6</h2>
+    <p>
+      P5 adalah prototipe cepat tanpa dependensi eksternal.
+      P6 adalah versi produksi berbasis PostgreSQL yang cocok untuk data lebih besar
+      dan banyak client.
+    </p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Aspek</th>
+            <th>P5 — DuckDB</th>
+            <th>P6 — pgvector</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Tempat penyimpanan</td>
+            <td>File DuckDB, atau memori (<code>:memory:</code>)</td>
+            <td>PostgreSQL (server terpisah)</td>
+          </tr>
+          <tr>
+            <td>Butuh Docker</td>
+            <td><strong style="color:var(--green)">Tidak</strong></td>
+            <td><strong style="color:var(--blue)">Ya</strong></td>
+          </tr>
+          <tr>
+            <td>Metrik kemiripan</td>
+            <td>Cosine (<code>array_cosine_similarity</code>)</td>
+            <td>Cosine (<code>&lt;=&gt;</code>)</td>
+          </tr>
+          <tr>
+            <td>Pencarian</td>
+            <td>Brute force (scan semua baris)</td>
+            <td>Brute force, bisa dipercepat index HNSW</td>
+          </tr>
+          <tr>
+            <td>Cocok untuk</td>
+            <td>Prototipe, data lokal, analitik ringan</td>
+            <td>Data besar, banyak client, kebutuhan persisten</td>
+          </tr>
+          <tr>
+            <td>Tambah dokumen via API</td>
+            <td>Belum — edit list <code>DOCUMENTS</code></td>
+            <td>Ya — via <code>POST /add-text</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 6 — BATASAN
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="batasan">
+    <div class="sec-num">Section 06</div>
+    <h2>Batasan yang Perlu Diketahui</h2>
+
+    <div class="limit-list">
+      <div class="limit-item">
+        <span class="limit-icon">1️⃣</span>
+        <span>
+          Hanya <strong>satu dokumen</strong> yang dikirim ke LLM (<code>LIMIT 1</code>).
+          Pertanyaan yang membutuhkan dua fakta dari dua dokumen berbeda tidak akan
+          terjawab secara lengkap.
+        </span>
+      </div>
+      <div class="limit-item">
+        <span class="limit-icon">🎯</span>
+        <span>
+          <strong>Tidak ada ambang relevansi.</strong> Pertanyaan di luar topik dokumen
+          tetap mendapat konteks (dokumen yang paling mirip sekalipun tidak relevan),
+          dan LLM bisa berhalusinasi. Gunakan nilai <code>similarity</code> sebagai
+          dasar ambang batas di sisi client.
+        </span>
+      </div>
+      <div class="limit-item">
+        <span class="limit-icon">💾</span>
+        <span>
+          Dokumen di mode <code>:memory:</code> <strong>hilang setiap server berhenti</strong>
+          dan harus di-embed ulang saat startup. Gunakan <code>DUCKDB_PATH</code> ke file
+          untuk persistensi.
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════════════════════════
+       SECTION 7 — TROUBLESHOOTING
+  ═══════════════════════════════════════════ -->
+  <section class="sec" id="troubleshooting">
+    <div class="sec-num">Section 07</div>
+    <h2>Troubleshooting</h2>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>ModuleNotFoundError: duckdb</code></td>
+            <td>Dependensi belum terpasang</td>
+            <td>Jalankan <code>pip install -r requirements.txt</code></td>
+          </tr>
+          <tr>
+            <td><code>Cannot open file … p5.duckdb</code> atau <code>file is locked</code></td>
+            <td>Dua proses memakai file DuckDB yang sama secara bersamaan</td>
+            <td>Hentikan server lain yang sedang memakai file tersebut</td>
+          </tr>
+          <tr>
+            <td>Dokumen lama tetap muncul setelah edit <code>DOCUMENTS</code></td>
+            <td>Tabel sudah berisi data — isi awal hanya dilakukan jika tabel kosong</td>
+            <td>Pakai <code>:memory:</code>, atau hapus file DuckDB lalu restart</td>
+          </tr>
+          <tr>
+            <td><code>similarity</code> bernilai <code>null</code></td>
+            <td>Tabel <code>documents</code> kosong</td>
+            <td>Periksa log startup dan pastikan list <code>DOCUMENTS</code> tidak kosong</td>
+          </tr>
+          <tr>
+            <td><code>/chat</code> mengembalikan HTTP 503</td>
+            <td>llama-server belum siap atau sudah mati</td>
+            <td>Baca <code>backend/llama_server_p5.log</code> untuk detail error</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ═══ PAGE NAVIGATION ═══ -->
+  <nav class="page-nav" aria-label="Navigasi halaman">
+    <a href="P4-feedback-loop-pgvector.html">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      P4 — Feedback Loop (pgvector)
+    </a>
+    <a href="P6-rag-pgvector.html">
+      P6 — RAG dengan pgvector
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </a>
+  </nav>
+
+</main>
+
+<!-- ═══ FOOTER ═══ -->
+<footer>
+  <div class="foot-links">
+    <a href="../index.html">Home</a>
+    <a href="../frontend/index.html">Dashboard</a>
+    <a href="P1-basic-llm.html">P1</a>
+    <a href="P2-saka-nlp-optimization.html">P2</a>
+    <a href="P3-semantic-cache-pgvector.html">P3</a>
+    <a href="P4-feedback-loop-pgvector.html">P4</a>
+    <a href="P5-rag-duckdb.html" style="color:var(--green)">P5</a>
+    <a href="P6-rag-pgvector.html">P6</a>
+    <a href="P7-redis-metrics-pgvector.html">P7</a>
+  </div>
+  <p>End-to-End LLM Serving — Dokumentasi Modul P5</p>
+</footer>
+
+<!-- ═══ COPY BUTTON SCRIPT ═══ -->
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    const text = pre.innerText;
+    navigator.clipboard.writeText(text).then(() => {
+      btn.classList.add('copied');
+      btn.innerHTML = `
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        Copied!
+      `;
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.innerHTML = `
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Copy
+        `;
+      }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Peta Dokumentasi P1–P7 | End-to-End LLM Serving</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0c0c10; --bg-card: #13131a; --bg-hover: #18181f;
+      --border: #252530; --text: #e2e8f0; --muted: #64748b; --muted2: #94a3b8;
+      --indigo: #6366f1; --purple: #a855f7; --cyan: #06b6d4;
+      --green: #22c55e; --orange: #f97316; --red: #ef4444;
+      --yellow: #eab308; --blue: #3b82f6;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: 'Inter', sans-serif; min-height: 100vh; line-height: 1.7;
+    }
+    a { text-decoration: none; color: inherit; }
+
+    /* ── NAV ── */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(12,12,16,.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px; height: 52px;
+      display: flex; align-items: center; gap: 0;
+    }
+    .nav-brand {
+      font-weight: 700; font-size: .9rem; color: var(--indigo);
+      text-decoration: none; white-space: nowrap; margin-right: auto;
+    }
+    .nav-brand:hover { color: var(--purple); }
+    .nav-links { display: flex; align-items: center; gap: 2px; }
+    .nav-links a {
+      color: var(--muted2); font-size: .8rem; font-weight: 500;
+      padding: 5px 10px; border-radius: 6px; transition: color .15s, background .15s;
+      white-space: nowrap;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--bg-hover); }
+    .nav-sep { width: 1px; height: 18px; background: var(--border); margin: 0 10px; flex-shrink: 0; }
+
+    /* ── LAYOUT ── */
+    .page-wrap { max-width: 920px; margin: 0 auto; padding: 52px 24px 80px; }
+
+    /* ── PAGE HEADER ── */
+    .page-header { margin-bottom: 52px; }
+    .eyebrow {
+      display: inline-block; font-size: .72rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .08em;
+      color: var(--indigo); background: rgba(99,102,241,.12);
+      border: 1px solid rgba(99,102,241,.25); border-radius: 20px;
+      padding: 3px 12px; margin-bottom: 16px;
+    }
+    .page-title {
+      font-size: clamp(1.6rem, 4vw, 2.4rem); font-weight: 800;
+      line-height: 1.2; letter-spacing: -.3px; margin-bottom: 14px;
+      background: linear-gradient(135deg, #fff 20%, #c7d2fe 70%, var(--purple) 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .page-desc { color: var(--muted2); font-size: .95rem; max-width: 580px; line-height: 1.75; }
+
+    /* ── SECTION ── */
+    .sec { margin-bottom: 60px; scroll-margin-top: 72px; }
+    .sec-label {
+      font-size: .68rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .8px; color: #a5b4fc; margin-bottom: 8px;
+    }
+    .sec-title {
+      font-size: 1.25rem; font-weight: 700; margin-bottom: 20px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    p { color: var(--muted2); font-size: .9rem; line-height: 1.75; margin-bottom: 12px; }
+    p:last-child { margin-bottom: 0; }
+    p strong { color: var(--text); font-weight: 600; }
+
+    /* ── MODULE TABLE ── */
+    .mod-table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 24px; }
+    .mod-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+    .mod-table thead tr { background: rgba(255,255,255,.03); }
+    .mod-table th {
+      padding: 11px 16px; text-align: left; font-size: .72rem;
+      font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+      color: var(--muted); border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    .mod-table td {
+      padding: 13px 16px; border-bottom: 1px solid var(--border);
+      color: var(--muted2); vertical-align: middle;
+    }
+    .mod-table tr:last-child td { border-bottom: none; }
+    .mod-table tbody tr { transition: background .12s; }
+    .mod-table tbody tr:hover { background: var(--bg-hover); }
+    .mod-table td:first-child { font-weight: 600; color: var(--text); }
+    .mod-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 20px; border-radius: 20px; font-size: .7rem;
+      font-weight: 700; border: 1px solid;
+    }
+    .port-mono { font-family: 'JetBrains Mono', monospace; font-size: .82rem; color: var(--cyan); }
+    .docker-yes { color: var(--blue); font-size: .78rem; font-weight: 600; }
+    .docker-no  { color: var(--green); font-size: .78rem; font-weight: 600; }
+    .doc-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: .78rem; font-weight: 600; padding: 4px 12px;
+      border-radius: 6px; border: 1px solid; transition: opacity .15s;
+    }
+    .doc-link:hover { opacity: .75; }
+
+    /* ── LEARNING PATH ── */
+    .path-steps { display: flex; flex-direction: column; gap: 0; }
+    .path-step {
+      display: flex; gap: 0; align-items: stretch;
+      position: relative;
+    }
+    .path-step:not(:last-child) .step-line {
+      position: absolute; left: 19px; top: 44px; bottom: 0;
+      width: 2px; background: var(--border); z-index: 0;
+    }
+    .step-left {
+      display: flex; flex-direction: column; align-items: center;
+      width: 40px; flex-shrink: 0; padding-top: 16px; position: relative; z-index: 1;
+    }
+    .step-num {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--indigo), var(--purple));
+      display: flex; align-items: center; justify-content: center;
+      font-size: .78rem; font-weight: 700; color: #fff; flex-shrink: 0;
+    }
+    .step-right {
+      flex: 1; padding: 16px 0 32px 20px;
+    }
+    .step-right .step-label {
+      font-size: .68rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .6px; margin-bottom: 4px;
+    }
+    .step-right h3 { font-size: .95rem; font-weight: 700; margin-bottom: 6px; }
+    .step-right p  { font-size: .84rem; color: var(--muted2); margin: 0 0 10px; line-height: 1.65; }
+    .step-link {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: .78rem; font-weight: 600; padding: 4px 12px;
+      border-radius: 6px; border: 1px solid; transition: all .15s;
+    }
+    .step-link:hover { opacity: .8; }
+
+    /* ── CONCEPT CARDS ── */
+    .concept-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); gap: 14px; }
+    .concept-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 11px; padding: 20px 22px;
+      display: flex; flex-direction: column; gap: 10px;
+      border-top: 2px solid;
+    }
+    .concept-card .c-icon { font-size: 1.4rem; }
+    .concept-card h4 { font-size: .9rem; font-weight: 700; }
+    .concept-card p  { font-size: .82rem; color: var(--muted2); line-height: 1.65; margin: 0; }
+    code {
+      font-family: 'JetBrains Mono', monospace; font-size: .82em;
+      background: rgba(99,102,241,.12); color: #a5b4fc;
+      padding: 1px 6px; border-radius: 4px;
+    }
+
+    /* ── CALLOUT ── */
+    .callout {
+      display: flex; gap: 12px; padding: 14px 18px;
+      border-radius: 9px; border: 1px solid; margin: 14px 0; font-size: .86rem; line-height: 1.65;
+    }
+    .callout.info  { background: rgba(99,102,241,.07); border-color: rgba(99,102,241,.25); color: #c7d2fe; }
+    .callout.tip   { background: rgba(34,197,94,.07);  border-color: rgba(34,197,94,.25);  color: #bbf7d0; }
+    .callout .icon { font-size: 1rem; flex-shrink: 0; margin-top: 1px; }
+    .callout strong { color: var(--text); }
+
+    /* ── MODULE NAV ── */
+    .mod-nav {
+      margin-top: 56px; padding-top: 32px;
+      border-top: 1px solid var(--border);
+    }
+    .mod-nav-title {
+      font-size: .72rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .08em; color: var(--muted); margin-bottom: 14px;
+    }
+    .mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px,1fr)); gap: 10px; }
+    .mod-btn {
+      display: flex; flex-direction: column; gap: 4px;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px 16px; transition: border-color .15s, background .15s;
+    }
+    .mod-btn:hover { border-color: var(--indigo); background: var(--bg-hover); }
+    .mod-btn-label { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    .mod-btn-name  { font-size: .82rem; font-weight: 500; color: var(--text); }
+
+    /* ── FOOTER ── */
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 24px;
+      text-align: center; color: var(--muted); font-size: .78rem;
+    }
+    footer .foot-links {
+      display: flex; justify-content: center; gap: 18px;
+      flex-wrap: wrap; margin-bottom: 10px;
+    }
+    footer a { color: var(--muted); transition: color .15s; }
+    footer a:hover { color: var(--indigo); }
+
+    /* ── RESPONSIVE ── */
+    @media (max-width: 600px) {
+      .page-wrap { padding: 36px 16px 60px; }
+      nav { padding: 0 16px; }
+      .path-step .step-line { left: 18px; }
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ── NAV ── -->
+<nav>
+  <a class="nav-brand" href="../index.html">⬡ LLM Serving</a>
+  <div class="nav-sep"></div>
+  <div class="nav-links">
+    <a href="../index.html">← Home</a>
+    <a href="../frontend/index.html">Dashboard</a>
+    <a href="#modules">Modul</a>
+    <a href="#learning-path">Urutan Belajar</a>
+    <a href="#concepts">Konsep</a>
+  </div>
+</nav>
+
+<!-- ── CONTENT ── -->
+<main class="page-wrap">
+
+  <!-- HEADER -->
+  <header class="page-header">
+    <div class="eyebrow">Docs — Overview</div>
+    <h1 class="page-title">Peta Dokumentasi<br>P1 — P7</h1>
+    <p class="page-desc">
+      Mulai dari <a href="00-setup.html" style="color:#a5b4fc">00-setup.html</a>,
+      lalu pilih modul sesuai urutan belajar di bawah. Setiap modul memperkenalkan
+      satu konsep baru di atas fondasi modul sebelumnya.
+    </p>
+  </header>
+
+  <!-- SECTION 1 — DAFTAR MODUL -->
+  <section class="sec" id="modules">
+    <div class="sec-label">Referensi</div>
+    <h2 class="sec-title">Daftar Semua Modul</h2>
+
+    <p>
+      Setiap modul adalah server <strong>FastAPI + llama-server</strong> tersendiri yang bisa
+      dijalankan mandiri. Jalankan satu modul dalam satu waktu karena setiap modul menjalankan
+      llama-server di port berbeda.
+    </p>
+
+    <div class="mod-table-wrap">
+      <table class="mod-table">
+        <thead>
+          <tr>
+            <th>Modul</th>
+            <th>Topik</th>
+            <th>Port API</th>
+            <th>llama-server</th>
+            <th>Docker</th>
+            <th>Panduan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#a5b4fc;border-color:rgba(99,102,241,.35);background:rgba(99,102,241,.1)">P1</span>
+            </td>
+            <td>LLM dasar + normalisasi Saka-NLP</td>
+            <td class="port-mono">8001</td>
+            <td class="port-mono">8081</td>
+            <td class="docker-no">✗ Tidak</td>
+            <td>
+              <a href="P1-basic-llm.html" class="doc-link"
+                style="color:#a5b4fc;border-color:rgba(99,102,241,.3);background:rgba(99,102,241,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#c4b5fd;border-color:rgba(168,85,247,.35);background:rgba(168,85,247,.1)">P2</span>
+            </td>
+            <td>Saka-NLP, gaya jawaban formal di-hardcode</td>
+            <td class="port-mono">8002</td>
+            <td class="port-mono">8082</td>
+            <td class="docker-no">✗ Tidak</td>
+            <td>
+              <a href="P2-saka-nlp-optimization.html" class="doc-link"
+                style="color:#c4b5fd;border-color:rgba(168,85,247,.3);background:rgba(168,85,247,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#67e8f9;border-color:rgba(6,182,212,.35);background:rgba(6,182,212,.1)">P3</span>
+            </td>
+            <td>Semantic cache dengan pgvector (cosine &gt; 0.8)</td>
+            <td class="port-mono">8003</td>
+            <td class="port-mono">8083</td>
+            <td class="docker-yes">✓ Ya</td>
+            <td>
+              <a href="P3-semantic-cache-pgvector.html" class="doc-link"
+                style="color:#67e8f9;border-color:rgba(6,182,212,.3);background:rgba(6,182,212,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#fdba74;border-color:rgba(249,115,22,.35);background:rgba(249,115,22,.1)">P4</span>
+            </td>
+            <td>Feedback loop — catat interaksi + like/dislike</td>
+            <td class="port-mono">8004</td>
+            <td class="port-mono">8084</td>
+            <td class="docker-yes">✓ Ya</td>
+            <td>
+              <a href="P4-feedback-loop-pgvector.html" class="doc-link"
+                style="color:#fdba74;border-color:rgba(249,115,22,.3);background:rgba(249,115,22,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#86efac;border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.1)">P5</span>
+            </td>
+            <td>RAG dengan DuckDB in-process</td>
+            <td class="port-mono">8005</td>
+            <td class="port-mono">8085</td>
+            <td class="docker-no">✗ Tidak</td>
+            <td>
+              <a href="P5-rag-duckdb.html" class="doc-link"
+                style="color:#86efac;border-color:rgba(34,197,94,.3);background:rgba(34,197,94,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#93c5fd;border-color:rgba(59,130,246,.35);background:rgba(59,130,246,.1)">P6</span>
+            </td>
+            <td>RAG persisten dengan pgvector + endpoint /add-text</td>
+            <td class="port-mono">8006</td>
+            <td class="port-mono">8086</td>
+            <td class="docker-yes">✓ Ya</td>
+            <td>
+              <a href="P6-rag-pgvector.html" class="doc-link"
+                style="color:#93c5fd;border-color:rgba(59,130,246,.3);background:rgba(59,130,246,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="mod-badge" style="color:#fca5a5;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.1)">P7</span>
+            </td>
+            <td>Redis exact-match + pgvector semantic + metrik online/offline</td>
+            <td class="port-mono">8007</td>
+            <td class="port-mono">8087</td>
+            <td class="docker-yes">✓ Ya (pgvector + Redis)</td>
+            <td>
+              <a href="P7-redis-metrics-pgvector.html" class="doc-link"
+                style="color:#fca5a5;border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.08)">
+                Buka ↗
+              </a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout info">
+      <span class="icon">ℹ️</span>
+      <div>
+        <strong>Prasyarat semua modul:</strong> Python 3.11, virtual environment aktif,
+        <code>pip install -r requirements.txt</code> sudah dijalankan, dan file model GGUF
+        ada di folder <code>models/</code>. Lihat <a href="00-setup.html" style="color:#a5b4fc">00-setup.html</a>
+        untuk panduan lengkap.
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2 — URUTAN BELAJAR -->
+  <section class="sec" id="learning-path">
+    <div class="sec-label">Panduan</div>
+    <h2 class="sec-title">Urutan Belajar yang Disarankan</h2>
+
+    <p>
+      Urutan ini dirancang agar setiap modul baru terasa seperti satu langkah kecil dari
+      yang sebelumnya — bukan lompatan besar. Mulailah dari P1, bukan P7.
+    </p>
+
+    <div class="path-steps" style="margin-top: 28px;">
+
+      <!-- Step 1 -->
+      <div class="path-step">
+        <div class="step-line"></div>
+        <div class="step-left"><div class="step-num">1</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#a5b4fc">P1 — Basic LLM</div>
+          <h3>Alur dasar: request → LLM → response</h3>
+          <p>
+            Mulai di sini. Pelajari bagaimana FastAPI menerima request, Saka-NLP menormalisasi
+            teks bahasa Indonesia, dan llama-server dijalankan sebagai subprocess. Ini fondasi
+            untuk semua modul berikutnya — startup, polling health, httpx.AsyncClient,
+            dan struktur <code>state</code>.
+          </p>
+          <a href="P1-basic-llm.html" class="step-link"
+            style="color:#a5b4fc;border-color:rgba(99,102,241,.3);background:rgba(99,102,241,.08)">
+            Buka P1 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 2 -->
+      <div class="path-step">
+        <div class="step-line"></div>
+        <div class="step-left"><div class="step-num">2</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#c4b5fd">P2 — Saka-NLP Optimization</div>
+          <h3>Variasi kecil: system prompt dikunci, temperature lebih rendah</h3>
+          <p>
+            Kode identik dengan P1 kecuali dua hal: <code>system_prompt</code> dihapus dari
+            request model (di-hardcode formal), dan temperature default diturunkan ke 0.5.
+            Bagus untuk memahami bagaimana desain API memengaruhi perilaku layanan.
+          </p>
+          <a href="P2-saka-nlp-optimization.html" class="step-link"
+            style="color:#c4b5fd;border-color:rgba(168,85,247,.3);background:rgba(168,85,247,.08)">
+            Buka P2 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="path-step">
+        <div class="step-line"></div>
+        <div class="step-left"><div class="step-num">3</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#86efac">P5 — RAG dengan DuckDB</div>
+          <h3>Konsep RAG: dokumen + embedding + konteks ke LLM</h3>
+          <p>
+            Sebelum P6 yang lebih kompleks, pelajari RAG versi sederhana dulu — semua di memori,
+            tanpa Docker. DuckDB in-process menyimpan dokumen dan embedding. Fungsi
+            <code>array_cosine_similarity</code> mencari dokumen paling relevan. Ini adalah
+            cara tercepat untuk memahami alur indexing → retrieval → generation.
+          </p>
+          <a href="P5-rag-duckdb.html" class="step-link"
+            style="color:#86efac;border-color:rgba(34,197,94,.3);background:rgba(34,197,94,.08)">
+            Buka P5 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 4 -->
+      <div class="path-step">
+        <div class="step-line"></div>
+        <div class="step-left"><div class="step-num">4</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#93c5fd">P6 — RAG dengan pgvector</div>
+          <h3>RAG persisten: dokumen tidak hilang saat restart</h3>
+          <p>
+            Konsep sama dengan P5, tetapi vector store dipindah ke PostgreSQL + pgvector.
+            Dokumen ditambahkan via <code>POST /add-text</code>. Pelajari operator <code>&lt;=&gt;</code>,
+            strategi chunking, pemilihan model embedding, dan index HNSW untuk data besar.
+          </p>
+          <a href="P6-rag-pgvector.html" class="step-link"
+            style="color:#93c5fd;border-color:rgba(59,130,246,.3);background:rgba(59,130,246,.08)">
+            Buka P6 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 5 -->
+      <div class="path-step">
+        <div class="step-line"></div>
+        <div class="step-left"><div class="step-num">5</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#67e8f9">P3 — Semantic Cache</div>
+          <h3>Cache berbasis makna: pertanyaan mirip → jawaban dari cache</h3>
+          <p>
+            Sekarang kamu paham embedding dari P5/P6. P3 menggunakan embedding untuk hal
+            berbeda: <em>mencari jawaban lama yang bisa dipakai lagi</em>. Pelajari decision
+            tree cache HIT vs MISS, threshold cosine 0.8, dan <code>init_db()</code> dengan retry.
+          </p>
+          <a href="P3-semantic-cache-pgvector.html" class="step-link"
+            style="color:#67e8f9;border-color:rgba(6,182,212,.3);background:rgba(6,182,212,.08)">
+            Buka P3 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 6 -->
+      <div class="path-step">
+        <div class="step-line"></div>
+        <div class="step-left"><div class="step-num">6</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#fdba74">P4 — Feedback Loop</div>
+          <h3>Simpan interaksi + beri like/dislike untuk evaluasi</h3>
+          <p>
+            P4 tidak melakukan caching — setiap request selalu ke LLM. Yang baru adalah
+            pencatatan setiap interaksi ke PostgreSQL beserta UUID dan embedding, lalu
+            endpoint <code>POST /feedback</code> untuk menyimpan penilaian user. Data ini
+            adalah fondasi evaluasi kualitas model secara kuantitatif.
+          </p>
+          <a href="P4-feedback-loop-pgvector.html" class="step-link"
+            style="color:#fdba74;border-color:rgba(249,115,22,.3);background:rgba(249,115,22,.08)">
+            Buka P4 ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- Step 7 -->
+      <div class="path-step">
+        <div class="step-left"><div class="step-num">7</div></div>
+        <div class="step-right">
+          <div class="step-label" style="color:#fca5a5">P7 — Redis + Metrik + pgvector</div>
+          <h3>Semua digabung: 3 lapis cache + metrik real-time</h3>
+          <p>
+            Modul paling lengkap. Redis untuk exact-match (~1ms), pgvector untuk semantic
+            cache (~150ms), LLM sebagai fallback (~3–10 dtk). Setiap request dicatat ke
+            <code>request_logs</code> untuk metrik offline. Metrik online (hit rate, latency p95)
+            tersedia langsung dari Redis pipeline. Plus feedback per request via <code>request_id</code>.
+          </p>
+          <a href="P7-redis-metrics-pgvector.html" class="step-link"
+            style="color:#fca5a5;border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.08)">
+            Buka P7 ↗
+          </a>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="callout tip" style="margin-top: 32px">
+      <span class="icon">💡</span>
+      <div>
+        <strong>Tips:</strong> Setiap modul bisa dijalankan mandiri tanpa harus selesai
+        mempelajari modul sebelumnya. Tapi memahami urutan di atas akan membuat kode
+        setiap modul jauh lebih mudah dimengerti karena setiap tambahan kode punya konteks yang jelas.
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3 — KONSEP BERULANG -->
+  <section class="sec" id="concepts">
+    <div class="sec-label">Referensi Silang</div>
+    <h2 class="sec-title">Konsep yang Dipakai Berulang</h2>
+
+    <p>
+      Tiga konsep berikut muncul di hampir semua modul. Pahami ini sekali, dan kamu akan
+      lebih mudah membaca kode di P3, P4, P5, P6, maupun P7.
+    </p>
+
+    <div class="concept-grid" style="margin-top: 20px;">
+
+      <div class="concept-card" style="border-top-color: var(--indigo)">
+        <div class="c-icon">🗂️</div>
+        <h4>llama-server (llama.cpp)</h4>
+        <p>
+          Setiap modul menjalankan instance <strong>llama-server</strong> sendiri via
+          <code>subprocess.Popen</code> saat startup. Server ini kompatibel dengan OpenAI API —
+          endpoint <code>POST /v1/chat/completions</code> menerima payload yang sama persis
+          dengan OpenAI. Port berbeda per modul (P1: 8081, P2: 8082, …, P7: 8087).
+        </p>
+        <p>
+          FastAPI mem-polling <code>GET /health</code> llama-server setiap 1 detik hingga
+          ready (maks 60 dtk). Proses disimpan di <code>state["process"]</code> dan
+          dihentikan otomatis saat <code>Ctrl+C</code>.
+        </p>
+      </div>
+
+      <div class="concept-card" style="border-top-color: var(--cyan)">
+        <div class="c-icon">🔢</div>
+        <h4>Embedding — Vektor 384 Dimensi</h4>
+        <p>
+          Model <code>all-MiniLM-L6-v2</code> dari SentenceTransformers mengubah teks menjadi
+          array <strong>384 bilangan float</strong>. Teks yang bermakna mirip menghasilkan
+          vektor yang arahnya berdekatan di ruang 384 dimensi.
+        </p>
+        <p>
+          Model ini diunduh otomatis saat pertama kali dijalankan (~22 MB). Untuk mendukung
+          Bahasa Indonesia lebih baik, ganti ke <code>paraphrase-multilingual-MiniLM-L12-v2</code>
+          (dimensi sama, 384 — tidak perlu ubah skema DB).
+        </p>
+      </div>
+
+      <div class="concept-card" style="border-top-color: var(--blue)">
+        <div class="c-icon">📐</div>
+        <h4>Cosine Distance vs Similarity</h4>
+        <p>
+          <strong>pgvector</strong> operator <code>&lt;=&gt;</code> menghasilkan
+          <em>cosine distance</em>: 0 = identik, 2 = berlawanan. Makin kecil = makin mirip.
+          Untuk mendapatkan <em>similarity</em> (makin besar = makin mirip), gunakan rumus:
+          <code>similarity = 1 − distance</code>.
+        </p>
+        <p>
+          <strong>DuckDB</strong> fungsi <code>array_cosine_similarity(a, b)</code> langsung
+          menghasilkan similarity: 1 = identik, 0 = tidak mirip. Urutan sort juga terbalik —
+          <code>ORDER BY similarity DESC</code> (bukan ASC seperti pgvector).
+        </p>
+      </div>
+
+      <div class="concept-card" style="border-top-color: var(--green)">
+        <div class="c-icon">🏗️</div>
+        <h4>RAG — Retrieval-Augmented Generation</h4>
+        <p>
+          Sebelum LLM menjawab, sistem mencari <strong>dokumen relevan</strong> terlebih dahulu
+          via embedding, lalu menyertakannya sebagai konteks ke LLM. Format prompt:
+          <code>"Context: {dokumen}\n\nQuestion: {pertanyaan}"</code>.
+        </p>
+        <p>
+          LLM yang dilatih untuk instruction-following (seperti Qwen2.5-Instruct) cenderung
+          mengutamakan informasi di Context daripada pengetahuan internalnya — itulah yang
+          membuat RAG berguna untuk data privat atau informasi terbaru.
+        </p>
+      </div>
+
+      <div class="concept-card" style="border-top-color: var(--orange)">
+        <div class="c-icon">⚡</div>
+        <h4>3-Layer Cache (P7)</h4>
+        <p>
+          P7 menyusun tiga lapis cache dari yang tercepat ke yang paling lambat:
+          <strong>Redis</strong> exact-match via SHA-256 key (~1ms),
+          <strong>pgvector</strong> semantic cache via cosine similarity (~150ms),
+          dan <strong>LLM</strong> sebagai fallback (~3–10 dtk).
+        </p>
+        <p>
+          Jika semantic cache HIT, jawaban juga disimpan ke Redis agar hit berikutnya
+          bahkan lebih cepat. Semua path dicatat ke <code>request_logs</code> untuk
+          metrik offline.
+        </p>
+      </div>
+
+      <div class="concept-card" style="border-top-color: var(--purple)">
+        <div class="c-icon">🇮🇩</div>
+        <h4>Saka-NLP Normalisasi</h4>
+        <p>
+          Library Python yang mengubah bahasa Indonesia non-baku menjadi baku sebelum
+          teks dikirim ke LLM. Contoh transformasi:
+          <code>"gmn kabar?"</code> → <code>"bagaimana kabar?"</code>,
+          <code>"gpp kok"</code> → <code>"tidak apa-apa kok"</code>.
+        </p>
+        <p>
+          Dipakai di P1 dan P2. Output normalisasi dikembalikan ke client di field
+          <code>normalized_input</code> (P1) atau <code>normalized</code> (P2) agar
+          transparansi terlihat jelas.
+        </p>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- MODULE NAV -->
+  <div class="mod-nav">
+    <div class="mod-nav-title">Navigasi Cepat ke Semua Panduan</div>
+    <div class="mod-grid">
+      <a href="00-setup.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:var(--indigo)">00 · Setup</span>
+        <span class="mod-btn-name">Setup Bersama P1–P7</span>
+      </a>
+      <a href="P1-basic-llm.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#a5b4fc">P1 · Basic LLM</span>
+        <span class="mod-btn-name">FastAPI + llama-server</span>
+      </a>
+      <a href="P2-saka-nlp-optimization.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#c4b5fd">P2 · Saka-NLP</span>
+        <span class="mod-btn-name">Formal prompt, temp 0.5</span>
+      </a>
+      <a href="P3-semantic-cache-pgvector.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#67e8f9">P3 · Cache</span>
+        <span class="mod-btn-name">pgvector cosine &gt; 0.8</span>
+      </a>
+      <a href="P4-feedback-loop-pgvector.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#fdba74">P4 · Feedback</span>
+        <span class="mod-btn-name">UUID + like/dislike</span>
+      </a>
+      <a href="P5-rag-duckdb.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#86efac">P5 · RAG DuckDB</span>
+        <span class="mod-btn-name">In-process, no Docker</span>
+      </a>
+      <a href="P6-rag-pgvector.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#93c5fd">P6 · RAG pgvector</span>
+        <span class="mod-btn-name">Persisten, /add-text</span>
+      </a>
+      <a href="P7-redis-metrics-pgvector.html" class="mod-btn">
+        <span class="mod-btn-label" style="color:#fca5a5">P7 · Redis Metrics</span>
+        <span class="mod-btn-name">3-layer cache + metrik</span>
+      </a>
+    </div>
+  </div>
+
+</main>
+
+<!-- ── FOOTER ── -->
+<footer>
+  <div class="foot-links">
+    <a href="../index.html">Home</a>
+    <a href="00-setup.html">Setup</a>
+    <a href="P1-basic-llm.html">P1</a>
+    <a href="P2-saka-nlp-optimization.html">P2</a>
+    <a href="P3-semantic-cache-pgvector.html">P3</a>
+    <a href="P4-feedback-loop-pgvector.html">P4</a>
+    <a href="P5-rag-duckdb.html">P5</a>
+    <a href="P6-rag-pgvector.html">P6</a>
+    <a href="P7-redis-metrics-pgvector.html">P7</a>
+    <a href="../frontend/index.html">Dashboard</a>
+  </div>
+  <div>End-to-End LLM Serving — Peta Dokumentasi P1–P7</div>
+</footer>
+
+</body>
+</html>

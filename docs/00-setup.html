@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>00 — Setup Bersama | End-to-End LLM Serving</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:#0c0c10; --bg-card:#13131a; --bg-hover:#18181f;
+      --border:#252530; --text:#e2e8f0; --muted:#64748b; --muted2:#94a3b8;
+      --indigo:#6366f1; --purple:#a855f7; --green:#22c55e; --blue:#3b82f6;
+      --orange:#f97316; --red:#ef4444; --yellow:#eab308; --cyan:#06b6d4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      font-size: 0.95rem;
+    }
+
+    /* ── NAVBAR ───────────────────────────────────────────────────── */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(12,12,16,.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      gap: 0;
+      height: 52px;
+      overflow-x: auto;
+    }
+    .navbar::-webkit-scrollbar { height: 0; }
+
+    .nav-brand {
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--indigo);
+      white-space: nowrap;
+      margin-right: 20px;
+      text-decoration: none;
+      letter-spacing: .01em;
+    }
+    .nav-brand:hover { color: var(--purple); }
+
+    .nav-sep {
+      width: 1px;
+      height: 20px;
+      background: var(--border);
+      margin-right: 20px;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      list-style: none;
+      flex-wrap: nowrap;
+    }
+
+    .nav-links a {
+      color: var(--muted2);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      white-space: nowrap;
+      transition: color .15s, background .15s;
+    }
+    .nav-links a:hover { color: var(--text); background: var(--bg-hover); }
+    .nav-links a.active { color: var(--indigo); background: rgba(99,102,241,.12); }
+
+    /* ── LAYOUT ───────────────────────────────────────────────────── */
+    .page-wrap {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    /* ── PAGE HEADER ─────────────────────────────────────────────── */
+    .page-header {
+      margin-bottom: 48px;
+    }
+    .page-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--indigo);
+      background: rgba(99,102,241,.12);
+      border: 1px solid rgba(99,102,241,.25);
+      border-radius: 20px;
+      padding: 3px 12px;
+      margin-bottom: 14px;
+    }
+    .page-title {
+      font-size: 2rem;
+      font-weight: 700;
+      line-height: 1.25;
+      background: linear-gradient(135deg, var(--indigo), var(--purple));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 12px;
+    }
+    .page-desc {
+      color: var(--muted2);
+      max-width: 620px;
+      font-size: 0.95rem;
+    }
+
+    /* ── QUICK NAV (anchor pill list) ───────────────────────────── */
+    .quick-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 48px;
+    }
+    .quick-nav a {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: var(--muted2);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 4px 14px;
+      text-decoration: none;
+      transition: color .15s, border-color .15s, background .15s;
+    }
+    .quick-nav a:hover {
+      color: var(--indigo);
+      border-color: var(--indigo);
+      background: rgba(99,102,241,.08);
+    }
+
+    /* ── SECTION ─────────────────────────────────────────────────── */
+    .section {
+      margin-bottom: 56px;
+      scroll-margin-top: 72px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .section-num {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      color: var(--indigo);
+      background: rgba(99,102,241,.12);
+      border: 1px solid rgba(99,102,241,.22);
+      border-radius: 6px;
+      padding: 2px 10px;
+      flex-shrink: 0;
+    }
+    .section-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .section-divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    /* sub-section headings */
+    .subsection {
+      margin-top: 32px;
+      scroll-margin-top: 72px;
+    }
+    .subsection-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .subsection-title::before {
+      content: '';
+      display: inline-block;
+      width: 3px;
+      height: 14px;
+      background: var(--indigo);
+      border-radius: 2px;
+    }
+
+    p { color: var(--muted2); margin-bottom: 14px; }
+    p:last-child { margin-bottom: 0; }
+
+    .note {
+      background: rgba(99,102,241,.08);
+      border: 1px solid rgba(99,102,241,.2);
+      border-left: 3px solid var(--indigo);
+      border-radius: 6px;
+      padding: 12px 16px;
+      font-size: 0.875rem;
+      color: var(--muted2);
+      margin: 16px 0;
+    }
+    .note strong { color: var(--text); }
+
+    .warn {
+      background: rgba(249,115,22,.07);
+      border: 1px solid rgba(249,115,22,.2);
+      border-left: 3px solid var(--orange);
+      border-radius: 6px;
+      padding: 12px 16px;
+      font-size: 0.875rem;
+      color: var(--muted2);
+      margin: 16px 0;
+    }
+    .warn strong { color: var(--orange); }
+
+    /* ── TABLE ───────────────────────────────────────────────────── */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 16px 0;
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0 4px;
+      font-size: 0.875rem;
+    }
+
+    thead th {
+      text-align: left;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      color: var(--muted);
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    tbody tr {
+      background: rgba(255,255,255,.018);
+      transition: background .15s;
+    }
+    tbody tr:hover { background: rgba(255,255,255,.04); }
+
+    tbody td {
+      padding: 10px 14px;
+      color: var(--text);
+      border-top: 1px solid transparent;
+      border-bottom: 1px solid transparent;
+    }
+    tbody td:first-child {
+      border-left: 1px solid var(--border);
+      border-radius: 6px 0 0 6px;
+    }
+    tbody td:last-child {
+      border-right: 1px solid var(--border);
+      border-radius: 0 6px 6px 0;
+    }
+    tbody td {
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    tbody td:not(:first-child):not(:last-child) {
+      border-left: none;
+      border-right: none;
+    }
+
+    .td-muted { color: var(--muted2); }
+    .td-code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--cyan);
+    }
+    .td-green { color: var(--green); }
+    .td-orange { color: var(--orange); }
+    .td-red { color: var(--red); }
+    .td-yes { color: var(--green); font-size: 0.8rem; }
+    .td-no { color: var(--muted); font-size: 0.8rem; }
+
+    /* ── CODEBLOCK ───────────────────────────────────────────────── */
+    .code-wrap {
+      position: relative;
+      margin: 16px 0;
+    }
+
+    .code-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    pre {
+      background: #0a0a0e;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+      overflow-x: auto;
+      line-height: 1.65;
+      tab-size: 2;
+    }
+
+    pre code { font-family: inherit; font-size: inherit; background: none; }
+
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(255,255,255,.06);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: var(--muted2);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 4px 10px;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,.12); color: var(--text); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); }
+
+    /* inline code */
+    code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82em;
+      background: rgba(255,255,255,.07);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 6px;
+      color: var(--cyan);
+    }
+
+    /* ── MODULE NAV ──────────────────────────────────────────────── */
+    .module-nav {
+      margin-top: 56px;
+      padding-top: 32px;
+      border-top: 1px solid var(--border);
+    }
+    .module-nav-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 10px;
+    }
+    .module-btn {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      text-decoration: none;
+      transition: border-color .15s, background .15s;
+    }
+    .module-btn:hover {
+      border-color: var(--indigo);
+      background: var(--bg-hover);
+    }
+    .module-btn-num {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--indigo);
+    }
+    .module-btn-name {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    /* ── FOOTER ──────────────────────────────────────────────────── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 24px;
+      margin-top: 48px;
+      text-align: center;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px 16px;
+      margin-bottom: 16px;
+    }
+    .footer-links a {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-decoration: none;
+      transition: color .15s;
+    }
+    .footer-links a:hover { color: var(--indigo); }
+    .footer-copy {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    /* ── RESPONSIVE ──────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .page-title { font-size: 1.5rem; }
+      .module-grid { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════
+     NAVBAR
+══════════════════════════════════════════════════════════════════ -->
+<nav class="navbar">
+  <a class="nav-brand" href="../index.html">← Home</a>
+  <div class="nav-sep"></div>
+  <ul class="nav-links">
+    <li><a href="../frontend/index.html">Dashboard</a></li>
+    <li><a href="#prasyarat">Prasyarat</a></li>
+    <li><a href="#install">Install</a></li>
+    <li><a href="#env">Konfigurasi .env</a></li>
+    <li><a href="#docker">Docker</a></li>
+    <li><a href="#ports">Port Modul</a></li>
+    <li><a href="#run">Jalankan</a></li>
+    <li><a href="#api">Panggil API</a></li>
+    <li><a href="#cek-db">Cek DB</a></li>
+    <li><a href="#troubleshooting">Troubleshooting</a></li>
+  </ul>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════
+     MAIN CONTENT
+══════════════════════════════════════════════════════════════════ -->
+<main class="page-wrap">
+
+  <!-- Page Header -->
+  <header class="page-header">
+    <div class="page-badge">Docs — 00</div>
+    <h1 class="page-title">Setup Bersama<br>End-to-End LLM Serving</h1>
+    <p class="page-desc">
+      Langkah yang berlaku untuk semua modul P1–P7. Selesaikan sekali, lalu lanjut ke panduan modul masing-masing.
+    </p>
+  </header>
+
+  <!-- Quick Nav -->
+  <nav class="quick-nav" aria-label="Navigasi cepat">
+    <a href="#prasyarat">1. Prasyarat</a>
+    <a href="#install">2. Install Dependensi</a>
+    <a href="#env">3. Konfigurasi .env</a>
+    <a href="#docker">4. PostgreSQL &amp; Redis</a>
+    <a href="#ports">5. Port per Modul</a>
+    <a href="#run">6. Menjalankan Modul</a>
+    <a href="#api">7. Memanggil API</a>
+    <a href="#cek-db">8. Cek pgvector &amp; Redis</a>
+    <a href="#troubleshooting">9. Troubleshooting</a>
+  </nav>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 1 — PRASYARAT
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="prasyarat">
+    <div class="section-header">
+      <span class="section-num">01</span>
+      <h2 class="section-title">Prasyarat</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kebutuhan</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="td-code">Python 3.11</td>
+            <td class="td-muted">Cek dengan <code>python --version</code></td>
+          </tr>
+          <tr>
+            <td class="td-code">Docker Desktop</td>
+            <td class="td-muted">Dibutuhkan untuk P3, P4, P6, P7 (PostgreSQL + pgvector, Redis)</td>
+          </tr>
+          <tr>
+            <td class="td-code">backend/bin/llama-server.exe</td>
+            <td class="td-muted">Sudah ada di repo</td>
+          </tr>
+          <tr>
+            <td class="td-code">File model GGUF</td>
+            <td class="td-muted">Letakkan di folder <code>models/</code> di root proyek</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note">
+      Contoh model default yang dipakai: <strong><code>qwen2.5-0.5b-instruct-q4_k_m.gguf</code></strong>.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 2 — INSTALL
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="install">
+    <div class="section-header">
+      <span class="section-num">02</span>
+      <h2 class="section-title">Install Dependensi Python</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <p>Dari folder <code>backend/</code>, buat virtual environment dan install semua dependensi:</p>
+
+    <div class="code-wrap">
+      <div class="code-label">bash</div>
+      <pre><code>cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <div class="note">
+      <strong>requirements.txt</strong> berisi <code>fastapi</code>, <code>uvicorn</code>, <code>httpx</code>,
+      <code>sentence-transformers</code>, <code>duckdb</code> (P5), <code>psycopg2-binary</code>,
+      <code>pgvector</code>, <code>saka-nlp</code>, <code>redis</code>, dan lainnya.<br><br>
+      Pemasangan pertama akan mengunduh model embedding <code>all-MiniLM-L6-v2</code> — butuh koneksi internet sekali.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 3 — ENV
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="env">
+    <div class="section-header">
+      <span class="section-num">03</span>
+      <h2 class="section-title">Konfigurasi <code style="font-size:.9em">.env</code></h2>
+    </div>
+    <hr class="section-divider" />
+
+    <p>Salin file contoh lalu edit sesuai kebutuhan:</p>
+
+    <div class="code-wrap">
+      <div class="code-label">bash</div>
+      <pre><code>cd backend
+cp .env.example .env</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <p>Variabel yang dipakai semua modul:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Variabel</th>
+            <th>Default</th>
+            <th>Dipakai oleh</th>
+            <th>Arti</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="td-code">LLM_MODEL_GGUF</td>
+            <td class="td-code" style="font-size:.78rem">qwen2.5-0.5b-instruct-q4_k_m.gguf</td>
+            <td class="td-muted">semua</td>
+            <td class="td-muted">Nama file model di <code>models/</code></td>
+          </tr>
+          <tr>
+            <td class="td-code">LLAMA_PORT</td>
+            <td class="td-code">8081 … 8087</td>
+            <td class="td-muted">semua</td>
+            <td class="td-muted">Port llama-server, berbeda per modul</td>
+          </tr>
+          <tr>
+            <td class="td-code">LLAMA_CTX</td>
+            <td class="td-code">2048</td>
+            <td class="td-muted">semua</td>
+            <td class="td-muted">Ukuran konteks (token)</td>
+          </tr>
+          <tr>
+            <td class="td-code">LLAMA_NGL</td>
+            <td class="td-code">0</td>
+            <td class="td-muted">semua</td>
+            <td class="td-muted">Jumlah layer di GPU (0 = CPU saja)</td>
+          </tr>
+          <tr>
+            <td class="td-code">LLAMA_THREADS</td>
+            <td class="td-code">jumlah core − 1</td>
+            <td class="td-muted">semua</td>
+            <td class="td-muted">Thread CPU untuk inferensi</td>
+          </tr>
+          <tr>
+            <td class="td-code">DB_CONFIG</td>
+            <td class="td-code" style="font-size:.74rem">dbname=mydatabase user=user password=password host=localhost port=5432</td>
+            <td class="td-muted">P3, P4, P6, P7</td>
+            <td class="td-muted">String koneksi PostgreSQL (format psycopg2)</td>
+          </tr>
+          <tr>
+            <td class="td-code">REDIS_URL</td>
+            <td class="td-code">redis://localhost:6379/0</td>
+            <td class="td-muted">P7</td>
+            <td class="td-muted">URL koneksi Redis</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="warn">
+      <strong>Perhatian port:</strong> <code>.env.example</code> menulis <code>LLAMA_PORT=8080</code>. Nilai itu akan
+      dipakai semua modul jika <code>.env</code> aktif. Untuk menjalankan satu modul dengan port konvensinya, set
+      variabel di terminal sebelum menjalankan (lihat Bagian 6). Variabel environment yang sudah ada akan menang atas
+      <code>.env</code>, karena <code>load_dotenv</code> tidak menimpanya.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 4 — DOCKER
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="docker">
+    <div class="section-header">
+      <span class="section-num">04</span>
+      <h2 class="section-title">Menjalankan PostgreSQL dan Redis</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <p>Dari folder root proyek (<code>End-to-End LLM Serving/</code>):</p>
+
+    <div class="code-wrap">
+      <div class="code-label">bash</div>
+      <pre><code>docker compose up -d
+docker compose ps</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Container</th>
+            <th>Port</th>
+            <th>Dipakai oleh</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="td-code">pgvector_db <span class="td-muted" style="font-size:.78rem">(PostgreSQL 16 + pgvector)</span></td>
+            <td class="td-code">5432</td>
+            <td class="td-muted">P3, P4, P6, P7</td>
+          </tr>
+          <tr>
+            <td class="td-code">pgweb_ui <span class="td-muted" style="font-size:.78rem">(UI database)</span></td>
+            <td class="td-code">8081</td>
+            <td class="td-muted">Pengecekan manual di <code>http://localhost:8081</code></td>
+          </tr>
+          <tr>
+            <td class="td-code">redis_cache</td>
+            <td class="td-code">6379</td>
+            <td class="td-muted">P7</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Tunggu sampai <code>pgvector_db</code> berstatus <code>healthy</code>. Uji koneksi:</p>
+
+    <div class="code-wrap">
+      <div class="code-label">bash</div>
+      <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c "SELECT 1;"
+docker exec redis_cache redis-cli ping</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <div class="note">
+      Hentikan dengan <code>docker compose down</code> (data tetap). Gunakan <code>docker compose down -v</code>
+      untuk juga menghapus semua data.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 5 — PORTS
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="ports">
+    <div class="section-header">
+      <span class="section-num">05</span>
+      <h2 class="section-title">Port per Modul</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <p>Setiap modul menjalankan llama-server-nya sendiri di port <code>LLAMA_PORT</code> yang berbeda:</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Modul</th>
+            <th>Port API (uvicorn)</th>
+            <th>Port llama-server</th>
+            <th>Perlu Docker?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>P1</strong> <span class="td-muted" style="font-size:.8rem">Basic LLM</span></td>
+            <td class="td-code">8001</td>
+            <td class="td-code">8081</td>
+            <td class="td-no">Tidak</td>
+          </tr>
+          <tr>
+            <td><strong>P2</strong> <span class="td-muted" style="font-size:.8rem">NLP Optimization</span></td>
+            <td class="td-code">8002</td>
+            <td class="td-code">8082</td>
+            <td class="td-no">Tidak</td>
+          </tr>
+          <tr>
+            <td><strong>P3</strong> <span class="td-muted" style="font-size:.8rem">Semantic Cache</span></td>
+            <td class="td-code">8003</td>
+            <td class="td-code">8083</td>
+            <td class="td-yes">Ya <span class="td-muted">(pgvector)</span></td>
+          </tr>
+          <tr>
+            <td><strong>P4</strong> <span class="td-muted" style="font-size:.8rem">Feedback Loop</span></td>
+            <td class="td-code">8004</td>
+            <td class="td-code">8084</td>
+            <td class="td-yes">Ya <span class="td-muted">(pgvector)</span></td>
+          </tr>
+          <tr>
+            <td><strong>P5</strong> <span class="td-muted" style="font-size:.8rem">RAG DuckDB</span></td>
+            <td class="td-code">8005</td>
+            <td class="td-code">8085</td>
+            <td class="td-no">Tidak</td>
+          </tr>
+          <tr>
+            <td><strong>P6</strong> <span class="td-muted" style="font-size:.8rem">RAG pgvector</span></td>
+            <td class="td-code">8006</td>
+            <td class="td-code">8086</td>
+            <td class="td-yes">Ya <span class="td-muted">(pgvector)</span></td>
+          </tr>
+          <tr>
+            <td><strong>P7</strong> <span class="td-muted" style="font-size:.8rem">Redis Metrics</span></td>
+            <td class="td-code">8007</td>
+            <td class="td-code">8087</td>
+            <td class="td-yes">Ya <span class="td-muted">(pgvector + Redis)</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="warn">
+      <strong>Aturan praktis:</strong> jalankan <strong>satu modul dalam satu waktu</strong>, atau beri
+      <code>LLAMA_PORT</code> yang berbeda untuk setiap modul. Dua modul yang sama-sama memakai port llama-server
+      yang sama akan saling bentrok.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 6 — RUN
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="run">
+    <div class="section-header">
+      <span class="section-num">06</span>
+      <h2 class="section-title">Menjalankan Modul</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <p>Pola umum — ganti nama file dan port sesuai tabel di atas:</p>
+
+    <div class="code-wrap">
+      <div class="code-label">bash</div>
+      <pre><code>cd backend
+venv\Scripts\activate
+uvicorn p1_basic_llm:app --port 8001</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <p>
+      Untuk memakai port llama-server konvensi tanpa mengubah <code>.env</code>,
+      set variabel di terminal yang sama sebelum memanggil uvicorn (PowerShell):
+    </p>
+
+    <div class="code-wrap">
+      <div class="code-label">powershell</div>
+      <pre><code>$env:LLAMA_PORT="8081"
+uvicorn p1_basic_llm:app --port 8001</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <p>Hentikan dengan <strong>Ctrl+C</strong>. Shutdown modul ikut mematikan llama-server-nya.</p>
+
+    <div class="note">
+      <strong>Perhatikan log saat startup:</strong><br>
+      • <code>llama-server siap.</code> → model sudah dimuat, endpoint <code>/chat</code> siap.<br>
+      • <code>ERROR saat startup llama-server</code> → app tetap naik, tetapi <code>/chat</code> mengembalikan 503.
+        Baca <code>backend/llama_server_pX.log</code> untuk penyebabnya.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 7 — API
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="api">
+    <div class="section-header">
+      <span class="section-num">07</span>
+      <h2 class="section-title">Cara Memanggil API</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <div class="note">
+      <strong>PowerShell:</strong> <code>curl</code> adalah alias <code>Invoke-WebRequest</code>. Gunakan
+      <code>curl.exe</code> agar contoh di docs berjalan. Git Bash dan CMD bisa langsung pakai <code>curl</code>.
+    </div>
+
+    <p>Uji cepat health-check (ganti port sesuai modul yang berjalan):</p>
+
+    <div class="code-wrap">
+      <div class="code-label">bash</div>
+      <pre><code>curl http://127.0.0.1:8001/health</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <p>Contoh respons JSON:</p>
+
+    <div class="code-wrap">
+      <div class="code-label">json — response</div>
+      <pre><code>{"app":"ok","llama_server_alive":true,"llama_server_ready":true}</code></pre>
+      <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+    </div>
+
+    <div class="note">
+      Gunakan <code>127.0.0.1</code>, bukan <code>localhost</code>. Di Windows,
+      <code>localhost</code> kadang resolve ke IPv6 (<code>::1</code>) dan gagal konek.
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 8 — CEK DB
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="cek-db">
+    <div class="section-header">
+      <span class="section-num">08</span>
+      <h2 class="section-title">Cek pgvector dan Redis</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <!-- 8.1 Masuk Container -->
+    <div class="subsection" id="cek-container">
+      <div class="subsection-title">8.1 Masuk ke Container</div>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code># Masuk ke shell PostgreSQL (pgvector)
+docker exec -it pgvector_db psql -U user -d mydatabase
+
+# Masuk ke shell Redis CLI
+docker exec -it redis_cache redis-cli</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+    </div>
+
+    <!-- 8.2 pgvector -->
+    <div class="subsection" id="cek-pgvector">
+      <div class="subsection-title">8.2 Cek pgvector</div>
+
+      <p>Cek extension vector aktif:</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c \
+  "SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-wrap">
+        <div class="code-label">output</div>
+        <pre><code> extname | extversion
+---------+------------
+ vector  | 0.8.0</code></pre>
+      </div>
+
+      <p>Cek tabel yang ada:</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c "\dt"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-wrap">
+        <div class="code-label">output (setelah beberapa modul dijalankan)</div>
+        <pre><code>          List of relations
+ Schema |     Name      | Type  | Owner
+--------+---------------+-------+-------
+ public | documents     | table | user    ← P6
+ public | interactions  | table | user    ← P4
+ public | llm_cache     | table | user    ← P7
+ public | request_logs  | table | user    ← P7
+ public | semantic_cache| table | user    ← P3</code></pre>
+      </div>
+
+      <p>Cek embedding tersimpan (dimensi tidak nol):</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c \
+  "SELECT id, LEFT(content,40), vector_dims(embedding) AS dimensi FROM documents LIMIT 5;"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="note"><code>vector_dims</code> harus mengembalikan <strong>384</strong> untuk model <code>all-MiniLM-L6-v2</code>.</div>
+
+      <p>Uji operator cosine distance <code>&lt;=&gt;</code> secara manual:</p>
+      <div class="code-wrap">
+        <div class="code-label">bash — vektor berbeda (jarak = 1)</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c "
+SELECT '[1,0,0]'::vector <=> '[0,1,0]'::vector AS cosine_distance;
+"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-wrap">
+        <div class="code-label">bash — vektor identik (jarak = 0)</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c "
+SELECT '[1,0,0]'::vector <=> '[1,0,0]'::vector AS cosine_distance;
+"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+
+      <p>Cek index HNSW (P7):</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c \
+  "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'llm_cache';"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-wrap">
+        <div class="code-label">output</div>
+        <pre><code>          indexname           |                   indexdef
+------------------------------+----------------------------------------------
+ llm_cache_embedding_idx      | CREATE INDEX ... USING hnsw (embedding ...)</code></pre>
+      </div>
+
+      <p>Cek feedback di tabel <code>interactions</code> (P4):</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec pgvector_db psql -U user -d mydatabase -c "
+SELECT
+  COUNT(*) AS total,
+  COUNT(*) FILTER (WHERE feedback = true)  AS likes,
+  COUNT(*) FILTER (WHERE feedback = false) AS dislikes,
+  COUNT(*) FILTER (WHERE feedback IS NULL) AS belum_dinilai
+FROM interactions;
+"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+    </div>
+
+    <!-- 8.3 Redis -->
+    <div class="subsection" id="cek-redis">
+      <div class="subsection-title">8.3 Cek Redis</div>
+
+      <p>Ping — pastikan Redis hidup:</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec redis_cache redis-cli ping
+# Output: PONG</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+
+      <p>Cek metrik online P7:</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec redis_cache redis-cli hgetall p7:metrics</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+      <div class="code-wrap">
+        <div class="code-label">output contoh</div>
+        <pre><code>1) "requests_total"
+2) "42"
+3) "source_redis"
+4) "10"
+5) "source_semantic"
+6) "8"
+7) "source_llm"
+8) "24"</code></pre>
+      </div>
+
+      <p>Cek window latency — 10 sampel terakhir (ms):</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec redis_cache redis-cli lrange p7:latency_ms 0 9</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+
+      <p>Cek memory Redis:</p>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code>docker exec redis_cache redis-cli info memory | grep -E "used_memory_human|maxmemory_human"</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+    </div>
+
+    <!-- 8.4 Ringkasan -->
+    <div class="subsection" id="cek-quick">
+      <div class="subsection-title">8.4 Ringkasan Perintah Cepat</div>
+      <div class="code-wrap">
+        <div class="code-label">bash</div>
+        <pre><code># --- STATUS UMUM ---
+docker compose ps                          # status semua container
+
+# --- PGVECTOR ---
+docker exec pgvector_db psql -U user -d mydatabase -c "SELECT extname, extversion FROM pg_extension WHERE extname='vector';"
+docker exec pgvector_db psql -U user -d mydatabase -c "\dt"
+docker exec pgvector_db psql -U user -d mydatabase -c "SELECT id, LEFT(content,50) FROM documents;"
+docker exec pgvector_db psql -U user -d mydatabase -c "SELECT '[1,0,0]'::vector <=> '[0,1,0]'::vector;"
+
+# --- REDIS ---
+docker exec redis_cache redis-cli ping
+docker exec redis_cache redis-cli hgetall p7:metrics
+docker exec redis_cache redis-cli --scan --pattern "p7:*"
+docker exec redis_cache redis-cli info memory | grep used_memory_human</code></pre>
+        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       SECTION 9 — TROUBLESHOOTING
+  ───────────────────────────────────────────────────────────── -->
+  <section class="section" id="troubleshooting">
+    <div class="section-header">
+      <span class="section-num">09</span>
+      <h2 class="section-title">Troubleshooting</h2>
+    </div>
+    <hr class="section-divider" />
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Gejala</th>
+            <th>Penyebab</th>
+            <th>Solusi</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="td-code" style="color:var(--red)">llama-server tidak ditemukan</td>
+            <td class="td-muted"><code>backend/bin/llama-server.exe</code> hilang</td>
+            <td class="td-muted">Pastikan file ada di <code>backend/bin/</code></td>
+          </tr>
+          <tr>
+            <td class="td-code" style="color:var(--red)">Model GGUF tidak ditemukan</td>
+            <td class="td-muted">Nama file tidak cocok dengan <code>LLM_MODEL_GGUF</code></td>
+            <td class="td-muted">Cek folder <code>models/</code> dan nilai <code>LLM_MODEL_GGUF</code> di <code>.env</code></td>
+          </tr>
+          <tr>
+            <td class="td-code" style="color:var(--orange)">llama-server tidak siap setelah 60 detik</td>
+            <td class="td-muted">Model besar / CPU lambat</td>
+            <td class="td-muted">Naikkan <code>LLAMA_READY_TIMEOUT</code>, atau gunakan model lebih kecil</td>
+          </tr>
+          <tr>
+            <td class="td-code" style="color:var(--red)">/chat 503 "Model backend belum siap"</td>
+            <td class="td-muted">llama-server gagal start</td>
+            <td class="td-muted">Cek <code>/health</code> dan baca file <code>backend/llama_server_pX.log</code></td>
+          </tr>
+          <tr>
+            <td class="td-code" style="color:var(--red)">DB connection error</td>
+            <td class="td-muted">Docker belum jalan atau <code>DB_CONFIG</code> salah</td>
+            <td class="td-muted">Jalankan <code>docker compose up -d</code>, cek <code>docker compose ps</code></td>
+          </tr>
+          <tr>
+            <td class="td-code" style="color:var(--orange)">address already in use</td>
+            <td class="td-muted">Port sudah dipakai modul lain</td>
+            <td class="td-muted">Hentikan modul lain dengan Ctrl+C, atau ganti port</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────
+       MODULE NAV
+  ───────────────────────────────────────────────────────────── -->
+  <nav class="module-nav" aria-label="Navigasi modul">
+    <div class="module-nav-title">Lanjut ke modul</div>
+    <div class="module-grid">
+      <a class="module-btn" href="P1-basic-llm.html">
+        <span class="module-btn-num">P1</span>
+        <span class="module-btn-name">Basic LLM</span>
+      </a>
+      <a class="module-btn" href="P2-saka-nlp-optimization.html">
+        <span class="module-btn-num">P2</span>
+        <span class="module-btn-name">NLP Optimization</span>
+      </a>
+      <a class="module-btn" href="P3-semantic-cache-pgvector.html">
+        <span class="module-btn-num">P3</span>
+        <span class="module-btn-name">Semantic Cache</span>
+      </a>
+      <a class="module-btn" href="P4-feedback-loop-pgvector.html">
+        <span class="module-btn-num">P4</span>
+        <span class="module-btn-name">Feedback Loop</span>
+      </a>
+      <a class="module-btn" href="P5-rag-duckdb.html">
+        <span class="module-btn-num">P5</span>
+        <span class="module-btn-name">RAG DuckDB</span>
+      </a>
+      <a class="module-btn" href="P6-rag-pgvector.html">
+        <span class="module-btn-num">P6</span>
+        <span class="module-btn-name">RAG pgvector</span>
+      </a>
+      <a class="module-btn" href="P7-redis-metrics-pgvector.html">
+        <span class="module-btn-num">P7</span>
+        <span class="module-btn-name">Redis Metrics</span>
+      </a>
+    </div>
+  </nav>
+
+</main>
+
+<!-- ══════════════════════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════════════════════════ -->
+<footer>
+  <div class="footer-links">
+    <a href="../index.html">Home</a>
+    <a href="00-setup.html">Setup</a>
+    <a href="P1-basic-llm.html">P1 Basic LLM</a>
+    <a href="P2-saka-nlp-optimization.html">P2 NLP Optimization</a>
+    <a href="P3-semantic-cache-pgvector.html">P3 Semantic Cache</a>
+    <a href="P4-feedback-loop-pgvector.html">P4 Feedback Loop</a>
+    <a href="P5-rag-duckdb.html">P5 RAG DuckDB</a>
+    <a href="P6-rag-pgvector.html">P6 RAG pgvector</a>
+    <a href="P7-redis-metrics-pgvector.html">P7 Redis Metrics</a>
+  </div>
+  <div class="footer-copy">End-to-End LLM Serving — Docs</div>
+</footer>
+
+<!-- ══════════════════════════════════════════════════════════════
+     COPY SCRIPT
+══════════════════════════════════════════════════════════════════ -->
+<script>
+  function copyCode(btn) {
+    const pre = btn.closest('.code-wrap').querySelector('pre');
+    if (!pre) return;
+    navigator.clipboard.writeText(pre.innerText).then(() => {
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 1800);
+    });
+  }
+
+  // Highlight active navbar anchor on scroll
+  (function () {
+    const sections = document.querySelectorAll('.section[id], .subsection[id]');
+    const navLinks = document.querySelectorAll('.nav-links a[href^="#"]');
+    if (!navLinks.length) return;
+
+    const obs = new IntersectionObserver((entries) => {
+      entries.forEach(e => {
+        if (e.isIntersecting) {
+          navLinks.forEach(a => a.classList.remove('active'));
+          const match = document.querySelector(`.nav-links a[href="#${e.target.id}"]`);
+          if (match) match.classList.add('active');
+        }
+      });
+    }, { rootMargin: '-20% 0px -70% 0px' });
+
+    sections.forEach(s => obs.observe(s));
+  })();
+</script>
+
+</body>
+</html>
